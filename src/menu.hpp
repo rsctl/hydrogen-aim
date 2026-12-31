@@ -204,7 +204,7 @@ namespace menu
 
         if ( ImGui::CollapsingHeader( "flicking", ImGuiTreeNodeFlags_DefaultOpen ) )
         {
-            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and it is never faster than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890" );
+            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and makes up for the time this game and this computer add. it never makes more shots per second than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890" );
             r.changed |= slider( "score spread", o.flick.spread, 0.f, 40.f, "%.0f", "how much the goal changes from one run to the next, so they do not all end the same. two of every three stay inside it" );
             r.changed |= slider( "score limit", s.limit, 0.f, 2000.f, s.limit < 1.f ? "off" : "%.0f", "the run goes for a score under this. if it still goes over, the flicking ends and the reset key of the game is pressed. 0 is off" );
             std::string preset = s.preset;
