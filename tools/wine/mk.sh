@@ -1,0 +1,1 @@
+cd /tmp/kz/fake; x86_64-w64-mingw32-g++ -O1 -std=gnu++20 -static -mwindows -I/tmp/kz/v31/Hydrogen fake_game.cpp -o fake.exe -lwinmm -lgdi32 2>&1 | grep -E "error"; python3 stamp.py >/dev/null; cp fake.exe /tmp/kz/wp4/drive_c/k9/steam/FPSAimTrainer/Binaries/Win64/FPSAimTrainer-Win64-Shipping.exe

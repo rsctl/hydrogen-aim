@@ -1,0 +1,5 @@
+. ./w.sh; cd /tmp/kz/wp4/drive_c/k9; $W wineserver -k; sleep 1; rm -rf new2 new3 hy; rm -rf /tmp/kz/wp4/drive_c/users/*/AppData/Local/Hydrogen; mkdir new2 new3; cp /tmp/kz/build/H30/Hydrogen.exe new2/; cp /tmp/kz/build/H31/Hydrogen.exe new3/
+pgrep -f "Xvfb :78" >/dev/null || (env -i PATH=/usr/bin:/bin setsid Xvfb :78 -screen 0 1920x1080x24 >/dev/null 2>&1 &); sleep 1
+($W setsid wine 'C:\k9\new2\Hydrogen.exe' >/dev/null 2>&1 &); sleep 14; echo "score,kills" > new2/Hydrogen/kvk_aim_runs.csv
+printf 'engine = 8\nkey = 84\nkey_mode = toggle\nscore_goal = 1878\nscore_spread = 7\nstats_limit = 0\nstats_wait = 135\nstats_speed = 111\nreset_key = 71\nflick_micro = 130\nflick_wait = 16\ndpi = 800\nsens_ratio_yaw = 1.01\n' > new2/Hydrogen/kvk_aim.ini; pgrep -af Hydrogen.exe | grep -v pgrep; ls -R new2
+($W setsid wine 'C:\k9\new3\Hydrogen.exe' >/dev/null 2>&1 &); sleep 18; echo after; pgrep -af Hydrogen.exe | grep -v pgrep; ls -R new2 new3; md5sum new3/Hydrogen/Hydrogen.exe /tmp/kz/build/H31/Hydrogen.exe; head -5 new3/Hydrogen/kvk_aim.ini; $W wineserver -k

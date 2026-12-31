@@ -1,0 +1,15 @@
+*.o
+*.res
+*.exe
+*.pkl
+__pycache__/
+tools/sim/sim
+tools/sim/mon
+*.mp4
+*.mkv
+*.b
+*.hud
+*.pcm
+kvk_aim.ini
+kvk_aim_log.csv
+kvk_aim_runs.csv

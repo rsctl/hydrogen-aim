@@ -66,9 +66,18 @@ namespace kvk
             if ( append( world + levels, 256, others ) ) for ( const auto l : others ) if ( l && l != level ) append( l + level_actors, 200000, actors );
             f.actors = static_cast< int >( actors.size( ) );
 
-            for ( const auto actor : actors )
+            // Nearly every object is the same as in the last look, so its class is not asked for again: one in 64 is, each time, to be sure.
+            // It takes ten times fewer readings, and that time stays with the game.
+            classes_.resize( actors.size( ) );
+            turn_++;
+            for ( std::size_t i = 0; i < actors.size( ); i++ )
+                if ( i >= listed_.size( ) || listed_[ i ] != actors[ i ] || ( i + turn_ ) % 64 == 0 ) classes_[ i ] = actors[ i ] ? ptr( actors[ i ] + object_class ) : 0;
+            listed_ = actors;
+
+            for ( std::size_t i = 0; i < actors.size( ); i++ )
             {
-                if ( !actor || actor == own || !is_character( ptr( actor + object_class ) ) ) continue;
+                const auto actor = actors[ i ];
+                if ( !actor || actor == own || !is_character( classes_[ i ] ) ) continue;
                 target_t t;
                 t.address = actor;
                 const auto root = ptr( actor + root_component );
@@ -76,7 +85,7 @@ namespace kvk
                 get( actor + health, t.health );
                 get( actor + team, t.team );
                 if ( const auto c = ptr( actor + capsule ) ) { get( c + capsule_radius, t.radius ); get( c + capsule_half_height, t.half_height ); }
-                t.class_name = class_of( actor );
+                t.class_name = name_of( classes_[ i ] );
                 if ( max_health_.size( ) > 4096 ) max_health_.clear( );
                 auto& most = max_health_[ actor ];
                 t.max_health = most = std::max( most, t.health );
@@ -90,7 +99,7 @@ namespace kvk
         }
 
         // Call it when the scenario changes: everything is detected again from zero.
-        void forget( ) { kinds_.clear( ); max_health_.clear( ); }
+        void forget( ) { kinds_.clear( ); max_health_.clear( ); listed_.clear( ); classes_.clear( ); }
 
         std::uint64_t scenario( ) { return scenario_manager_ ? ptr( scenario_manager_ + offsets::scenario_manager_scenario ) : 0; }
 
@@ -209,5 +218,7 @@ namespace kvk
         std::unordered_map< std::uint64_t, float > max_health_;
         std::unordered_map< std::uint32_t, std::string > names_;
         std::unordered_map< std::uint64_t, bool > kinds_;
+        std::vector< std::uint64_t > listed_, classes_; // the objects of the last look and the class of each one
+        std::size_t turn_ = 0;
     };
 }

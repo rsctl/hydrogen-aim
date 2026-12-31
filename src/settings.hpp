@@ -5,6 +5,7 @@
 #include <ostream>
 #include <string>
 #include "aim_core.hpp"
+#include "replay_core.hpp"
 #include "stats_core.hpp"
 
 struct visuals_t
@@ -21,11 +22,13 @@ struct settings_t
     aim::options_t options;
     visuals_t visuals;
     // Windows virtual-key codes. 0 is no key.
-    int key = 0x06, menu_key = 0xA3;
+    int key = 'T', menu_key = 0xA3;
     int reset_key = 0; // the key that resets the run in the game, 0 = the one its own settings have
-    std::string key_mode = "hold";
+    std::string key_mode = "toggle";
     float limit = 0.f; // score that stops the scenario, 0 = none
     stats::limits_t stats; // the same for how it is played
+    replay::options_t replay;
+    flick::memory_t memory; // what the runs before showed of this computer
     std::string preset = "1 wall 6 targets small";
     aim::sensitivity_t sens, ratio{ 1.f, 1.f };
     float dpi = 800.f, cm = 0.f; // cm per 360 typed by hand, 0 = automatic
@@ -124,12 +127,25 @@ inline settings_t parse_settings( std::istream& in )
     for ( const char* p : preset_names ) if ( v[ "preset" ] == p ) s.preset = p;
     num( "score_limit", s.limit, 0.f, 5000.f );
     flag( "stats_limit", s.stats.on );
-    num( "stats_rate", s.stats.rate, 0.f, 10.f );
-    num( "stats_quickest", s.stats.quickest, 0.f, 1000.f );
-    num( "stats_speed", s.stats.speed, 0.f, 300.f );
-    num( "stats_wait", s.stats.wait, 0.f, 1000.f );
-    num( "stats_exact", s.stats.exact, 0.f, 100.f );
-    num( "stats_accuracy", s.stats.accuracy, 0.f, 100.f );
+    // The limits of the engines before 9 were measured in another way and stopped the run the first time one was passed.
+    if ( v[ "engine" ] == "9" )
+    {
+        flag( "stats_by_goal", s.stats.by_goal );
+        num( "stats_margin", s.stats.margin, 0.f, 50.f );
+        { float n = static_cast< float >( s.stats.errors ); num( "stats_errors", n, 0.f, 40.f ); s.stats.errors = static_cast< int >( n + 0.5f ); }
+        num( "stats_rate", s.stats.rate, 0.f, 10.f );
+        num( "stats_quickest", s.stats.quickest, 0.f, 1000.f );
+        num( "stats_speed", s.stats.speed, 0.f, 300.f );
+        num( "stats_click", s.stats.click, 0.f, 1000.f );
+        num( "stats_exact", s.stats.exact, 0.f, 100.f );
+        num( "stats_accuracy", s.stats.accuracy, 0.f, 100.f );
+        num( "learned_pace", s.memory.pace, 0.85f, 1.2f );
+        num( "learned_misses", s.memory.misses, 0.f, 4.f );
+        { float n = 0.f; num( "learned_runs", n, 0.f, 1000000.f ); s.memory.runs = static_cast< int >( n ); }
+    }
+    flag( "auto_replay", s.replay.on );
+    num( "replay_delay", s.replay.delay, 1.5f, 60.f );
+    num( "replay_runs", s.replay.runs, 0.f, 200.f );
     num( "menu_x", s.menu_x, -20000.f, 20000.f );
     num( "menu_y", s.menu_y, -20000.f, 20000.f );
     // A file of an older engine: its aim values meant something else. Keys, sensitivity and colours stay.
@@ -148,7 +164,7 @@ inline settings_t parse_settings( std::istream& in )
         if ( std::fabs( k.first_delay - 190.f ) < 0.5f ) k.first_delay = fresh.first_delay;
     }
     // Engine 6: the goals around 1880 go to the new one, that lands between 1870 and 1890.
-    else if ( v[ "engine" ] != "6" && v[ "engine" ] != "7" && v[ "engine" ] != "8" ) apply_preset( s, preset_names[ 1 ] );
+    else if ( v[ "engine" ] != "6" && v[ "engine" ] != "7" && v[ "engine" ] != "8" && v[ "engine" ] != "9" ) apply_preset( s, preset_names[ 1 ] );
     if ( v[ "engine" ] == "5" || v[ "engine" ] == "6" )
     {
         const flick::params_t fresh;
@@ -161,6 +177,9 @@ inline settings_t parse_settings( std::istream& in )
         if ( std::fabs( k.spread - 4.f ) < 0.05f ) k.spread = flick::params_t{ }.spread;
         if ( k.style == 3 ) k.style = 0;
     }
+
+    // Until engine 8 the micro adjust and the click wait were on top of recordings that had not been cleaned. Now 100 % and 0 are the player as he is.
+    if ( !v[ "engine" ].empty( ) && v[ "engine" ] != "9" ) { k.micro = flick::params_t{ }.micro; k.wait = flick::params_t{ }.wait; }
 
     auto& w = s.visuals;
     const auto color = [ & ]( const std::string& k, float* out ) { for ( int i = 0; i < 4; i++ ) num( ( k + "_" + "rgba"[ i ] ).c_str( ), out[ i ], 0.f, 1.f ); };
@@ -177,11 +196,14 @@ inline void write_settings( std::ostream& out, const settings_t& s )
     const auto& o = s.options; const auto& w = s.visuals;
     const auto put = [ & ]( const std::string& k, const auto& v ) { out << k << " = " << v << "\n"; };
     const auto color = [ & ]( const std::string& k, const float* v ) { for ( int i = 0; i < 4; i++ ) put( k + "_" + "rgba"[ i ], v[ i ] ); };
-    put( "engine", 8 ); put( "menu_x", s.menu_x ); put( "menu_y", s.menu_y );
+    put( "engine", 9 ); put( "menu_x", s.menu_x ); put( "menu_y", s.menu_y );
     put( "dpi", s.dpi ); put( "cm_per_360", s.cm ); put( "log", s.log ); put( "enabled", s.enabled ); put( "key", s.key ); put( "key_mode", s.key_mode ); put( "menu_key", s.menu_key ); put( "reset_key", s.reset_key ); put( "sens_yaw", s.sens.yaw ); put( "sens_pitch", s.sens.pitch ); put( "sens_ratio_yaw", s.ratio.yaw ); put( "sens_ratio_pitch", s.ratio.pitch );
     put( "score_limit", s.limit );
-    put( "stats_limit", s.stats.on ); put( "stats_rate", s.stats.rate ); put( "stats_quickest", s.stats.quickest ); put( "stats_speed", s.stats.speed );
-    put( "stats_wait", s.stats.wait ); put( "stats_exact", s.stats.exact ); put( "stats_accuracy", s.stats.accuracy );
+    put( "stats_limit", s.stats.on ); put( "stats_by_goal", s.stats.by_goal ); put( "stats_margin", s.stats.margin ); put( "stats_errors", s.stats.errors );
+    put( "stats_rate", s.stats.rate ); put( "stats_quickest", s.stats.quickest ); put( "stats_speed", s.stats.speed );
+    put( "stats_click", s.stats.click ); put( "stats_exact", s.stats.exact ); put( "stats_accuracy", s.stats.accuracy );
+    put( "auto_replay", s.replay.on ); put( "replay_delay", s.replay.delay ); put( "replay_runs", s.replay.runs );
+    put( "learned_pace", s.memory.pace ); put( "learned_misses", s.memory.misses ); put( "learned_runs", s.memory.runs );
     put( "fov_radius", o.fov_radius ); put( "aim_height", o.aim_height );
     const auto& k = o.flick;
     put( "preset", s.preset );

@@ -47,6 +47,9 @@ namespace aim
         // ms from the click to the kill on screen, more than in the recordings: about two frames of the game.
         void lead( float ms ) { flicker_.lead_ms = ms; }
         void new_run( ) { flicker_.new_run( ); carry_.reset( ); }
+        void end_run( ) { flicker_.end_run( ); }
+        const flick::memory_t& memory( ) const { return flicker_.memory( ); }
+        void remember( const flick::memory_t& m ) { flicker_.remember( m ); }
         const flick::report_t& report( ) const { return flicker_.report( ); }
         float size_read( ) const { return size_read_; }
         flick::v2 planned( ) const { return flicker_.planned( ); }

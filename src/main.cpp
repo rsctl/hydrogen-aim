@@ -62,6 +62,16 @@ static void move_mouse( int x, int y )
     SendInput( 1, &i, sizeof( i ) );
 }
 
+// The pointer of the menus, in pixels of the whole desktop.
+static void place_pointer( float x, float y )
+{
+    const float left = static_cast< float >( GetSystemMetrics( SM_XVIRTUALSCREEN ) ), top = static_cast< float >( GetSystemMetrics( SM_YVIRTUALSCREEN ) );
+    const float wide = static_cast< float >( std::max( 2, GetSystemMetrics( SM_CXVIRTUALSCREEN ) ) ), high = static_cast< float >( std::max( 2, GetSystemMetrics( SM_CYVIRTUALSCREEN ) ) );
+    INPUT i{ }; i.type = INPUT_MOUSE; i.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    i.mi.dx = static_cast< LONG >( ( x - left ) * 65535.f / ( wide - 1.f ) + 0.5f ); i.mi.dy = static_cast< LONG >( ( y - top ) * 65535.f / ( high - 1.f ) + 0.5f );
+    SendInput( 1, &i, sizeof( i ) );
+}
+
 static void send_key( WORD vk, bool press )
 {
     INPUT i{ }; i.type = INPUT_KEYBOARD; i.ki.wVk = vk; i.ki.wScan = static_cast< WORD >( MapVirtualKeyW( vk, MAPVK_VK_TO_VSC ) ); i.ki.dwFlags = press ? 0 : KEYEVENTF_KEYUP;
@@ -96,6 +106,39 @@ struct button_t
 };
 
 
+// The part of the results where the REPLAY button is, seen as it is on the screen. Only looked at while auto replay is about to press it.
+static replay::spot_t find_replay( HWND game )
+{
+    RECT r{ };
+    POINT p{ };
+    if ( !game || !GetClientRect( game, &r ) || !ClientToScreen( game, &p ) || r.bottom < 200 ) return { };
+    const float k = r.bottom / 1080.f, cx = p.x + r.right * 0.5f, cy = p.y + r.bottom * 0.5f;
+    // First where it always is; if the results of another version are drawn in another way, in the whole lower right part.
+    for ( const float more : { 1.f, 3.2f } )
+    {
+        const float w = 0.62f * replay::button_width * more, h = 1.4f * replay::button_height * more;
+        const int left = static_cast< int >( cx + ( replay::place_x - w ) * k ), top = static_cast< int >( cy + ( replay::place_y - h ) * k );
+        const int wide = std::max( 8, static_cast< int >( 2.f * w * k ) ), high = std::max( 8, static_cast< int >( 2.f * h * k ) );
+        HDC screen = GetDC( nullptr ), memory = CreateCompatibleDC( screen );
+        BITMAPINFO info{ };
+        info.bmiHeader.biSize = sizeof( BITMAPINFOHEADER ); info.bmiHeader.biWidth = wide; info.bmiHeader.biHeight = -high; info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HBITMAP map = CreateDIBSection( screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0 );
+        replay::spot_t s;
+        if ( map && bits )
+        {
+            const auto old = SelectObject( memory, map );
+            if ( BitBlt( memory, 0, 0, wide, high, screen, left, top, SRCCOPY ) ) { GdiFlush( ); s = replay::find( static_cast< const std::uint8_t* >( bits ), wide, high, k ); }
+            SelectObject( memory, old );
+        }
+        if ( map ) DeleteObject( map );
+        DeleteDC( memory );
+        ReleaseDC( nullptr, screen );
+        if ( s.found ) { s.x += left; s.y += top; return s; }
+    }
+    return { };
+}
+
 static HWND game_in_front( DWORD id )
 {
     HWND w = GetForegroundWindow( );
@@ -120,6 +163,7 @@ struct shared_t
     std::atomic< float > width{ 1920.f };
     std::atomic< long long > mouse_x{ 0 }, mouse_y{ 0 }, clicks{ 0 };
     std::atomic< DWORD > mouse_thread{ 0 };
+    std::atomic< bool > menu_open{ true };
 };
 
 // Totals of what the mouse reports, before Windows changes it. Listening only: nothing is blocked or altered.
@@ -172,8 +216,10 @@ static void scan_targets( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn
     SetThreadPriority( GetCurrentThread( ), THREAD_PRIORITY_BELOW_NORMAL );
     kvk::reader_t reader( read, base );
     int again = 0;
+    ULONGLONG looked = 0;
     while ( shared.running )
     {
+        if ( const ULONGLONG now = GetTickCount64( ); !looked || now - looked > 1000 ) { looked = now; }
         if ( const int now = scan.again; now != again ) { again = now; reader.forget( ); }
         auto f = reader.frame( );
         { std::lock_guard g( scan.lock ); scan.frame = std::move( f ); }
@@ -217,11 +263,14 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
     aim::snap_t snap;
     run::tracker_t run;
     stats::monitor_t monitor;
-    bool pointer = false, limited = false;
+    replay::loop_t again;
+    double run_at = 0.0;
+    bool pointer = false, limited = false, resume = false;
     double reset_up = 0.0, last_keys = -99.0;
     int reset_sent = 0, game_reset = 0;
     settings_t settings;
     { std::lock_guard g( shared.lock ); settings = shared.settings; }
+    aimer.remember( settings.memory );
     aim::sensitivity_t sens = settings.sens, ratio = settings.ratio;
     bool from_game = false, had_game = false, toggled = false, key_was = false, front = false;
     float last_time = -1.f, gy = 0.f, gp = 0.f, width = 1920.f;
@@ -243,17 +292,22 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
     bool was_active = false, trusted = false;
     float trusted_yaw = 0.f;
     int why = 0; // for the log: what stopped the hand since the last line
+    // The time of every frame of the game while it is played, in ms: the usual one and the slow ones.
+    std::vector< float > frames, sorted;
+    double last_frames = 0.0;
+    float usual_frame = 0.f, slow_frame = 0.f;
     // One line for every run, with what was measured and why it was stopped.
     const auto save_run = [ & ]( const char* reason )
     {
         const auto& r = run.score( ); const auto& l = monitor.live( );
         if ( !settings.log || l.flicks < 10 ) return;
-        const auto file = log_file.parent_path( ) / "kvk_aim_runs.csv";
+        const auto file = log_file.parent_path( ) / "kvk_runs.csv";
         std::error_code e;
+        const auto plain = [ ]( std::string s ) { std::replace( s.begin( ), s.end( ), ',', ';' ); return s; };
         const bool fresh = !std::filesystem::exists( file, e );
         std::ofstream out( file, std::ios::app );
-        if ( fresh ) out << "score,kills,shots,seconds,best_kills_per_second,quickest_ms,flick_speed,click_wait_ms,exact_stops,stopped\n";
-        out << r.score( ) << ',' << r.kills << ',' << r.shots << ',' << l.seconds << ',' << l.best_rate << ',' << l.quickest << ',' << l.speed << ',' << l.wait << ',' << l.exact << ',' << ( reason ? reason : "" ) << '\n';
+        if ( fresh ) out << "goal,score,kills,shots,seconds,ms_per_target,best_kills_per_second,quickest_ms,flick_speed,first_stop_ms,click_time_ms,exact_stops,moves_per_flick,errors,last_error,frame_ms,slow_frame_ms,stopped\n";
+        out << settings.options.flick.goal << ',' << r.score( ) << ',' << r.kills << ',' << r.shots << ',' << l.seconds << ',' << l.gap << ',' << l.best_rate << ',' << l.quickest << ',' << l.speed << ',' << l.stop << ',' << l.click << ',' << l.exact << ',' << l.moves << ',' << l.errors << ',' << plain( l.last ) << ',' << usual_frame << ',' << slow_frame << ',' << plain( reason ? reason : "" ) << '\n';
     };
     const auto let_go = [ & ]( int reason ) { if ( aimer.locked( ) ) why |= reason; aimer.release( ); };
 
@@ -307,9 +361,32 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
         }
 
         run.tick( front, pointer, shared.clicks, now );
-        // The scenario is over: the key is off again, and on the next one it has to be pressed.
-        if ( run.take_end( ) ) { toggled = false; let_go( 1 ); button.release( ); if ( !limited ) save_run( nullptr ); }
-        if ( run.take_start( ) ) { aimer.new_run( ); monitor.new_run( ); limited = false; }
+        // The scenario is over: the key is off again, and on the next one it has to be pressed. With auto replay the program goes on by itself.
+        if ( run.take_end( ) )
+        {
+            const bool mine = settings.enabled && ( settings.key_mode == "always" || toggled );
+            toggled = false; let_go( 1 ); button.release( );
+            monitor.finish( run.score( ).kills, run.score( ).shots );
+            if ( !limited )
+            {
+                save_run( nullptr );
+                aimer.end_run( );
+                // Only after a whole challenge: the results have the button.
+                if ( mine && settings.key_mode != "hold" && mode == play_t::challenge && now - run_at > 56.0 )
+                {
+                    if ( !again.ended( settings.replay, now ) && settings.replay.on ) message = "Auto replay: all the runs are done.";
+                }
+                else again.cancel( );
+            }
+            // Stopped by a limit, but the reset key did nothing and the run went on to its end: there is a button after all.
+            else if ( resume && run.score( ).over ) { again.ended( settings.replay, now ); message = "Auto replay: the reset key of settings did not start the run again."; }
+        }
+        if ( run.take_start( ) )
+        {
+            aimer.new_run( ); monitor.new_run( ); limited = false; run_at = now;
+            if ( resume || again.state( ) == replay::state_t::begin ) { toggled = settings.key_mode == "toggle"; resume = false; }
+            again.began( );
+        }
 
         // Over the limit: the scenario is stopped with the reset key of the game, once, and nothing moves again until a new run begins.
         // The score is one limit; how the run is being played, measured from the game itself, is the other.
@@ -317,12 +394,15 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
         if ( !limited && settings.enabled && front && !pointer && !run.score( ).over )
         {
             if ( settings.limit >= 1.f && run.score( ).score( ) > settings.limit ) over = "score";
-            else over = monitor.check( settings.stats, run.score( ).kills, run.score( ).shots, now );
+            else over = monitor.check( settings.stats, stats::expect( settings.options.flick.goal ), run.score( ).kills, run.score( ).shots, now );
         }
         if ( over )
         {
             save_run( over );
             limited = true;
+            // The game starts the run again by itself. With auto replay the flicking goes on with it.
+            resume = toggled && again.stopped( settings.replay, now );
+            if ( toggled && settings.replay.on && !resume ) message = "Auto replay: too many runs in a row were stopped by a limit.";
             toggled = false;
             aimer.release( );
             button.release( );
@@ -335,8 +415,29 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
         // Hold, toggle or always, like Logic. A key being bound in the menu does nothing here.
         const bool pressed = settings.key && down( settings.key ) && !shared.binding;
         if ( settings.key_mode != "toggle" ) toggled = false;
-        else if ( pressed && !key_was && front ) toggled = !toggled;
+        else if ( pressed && !key_was && front )
+        {
+            // Pressed while auto replay is waiting or on its way: he wants to stop, not to begin.
+            if ( again.busy( ) || resume ) { toggled = resume = false; message = "Auto replay stopped with the key."; } else toggled = !toggled;
+            again.cancel( );
+        }
         key_was = pressed;
+        if ( again.busy( ) && !( settings.replay.on && settings.enabled ) ) { again.cancel( ); resume = false; }
+        if ( again.busy( ) )
+        {
+            POINT at{ };
+            GetCursorPos( &at );
+            const auto o = again.tick( { front, pointer, shared.menu_open, static_cast< float >( at.x ), static_cast< float >( at.y ) }, now );
+            if ( o.look ) again.saw( find_replay( game_in_front( id ) ), clock( ) );
+            if ( o.move ) place_pointer( o.x, o.y );
+            if ( o.down ) button.send( MOUSEEVENTF_LEFTDOWN );
+            if ( o.up ) button.send( MOUSEEVENTF_LEFTUP );
+            if ( o.key ) { reset_sent = settings.reset_key ? settings.reset_key : game_reset ? game_reset : default_reset; send_key( static_cast< WORD >( reset_sent ), true ); reset_up = now + 0.06; }
+            if ( o.resume ) resume = true;
+            if ( o.message ) { message = o.message; resume = false; }
+        }
+        // With the results still there nothing moves; the first target of the new run is waited for with the flicking already on.
+        if ( resume && settings.key_mode == "toggle" && front && !pointer && !limited ) { toggled = true; resume = false; }
         const bool wanted = settings.key_mode == "always" || ( settings.key_mode == "toggle" ? toggled : pressed );
         const bool active = settings.enabled && front && mode != play_t::unknown && sens.ready( ) && wanted && !limited && f.error.empty( );
         scan.fast = front && mode != play_t::unknown;
@@ -364,10 +465,12 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
         float time = 0.f;
         if ( f.error.empty( ) && f.manager && reader.camera_time( f, time ) && time != last_time )
         {
+            const float tick = time - last_time;
             last_time = time;
             const double took = now - last_frame;
             last_frame = now;
             if ( took < 0.1 ) frame_time += ( took - frame_time ) * 0.05;
+            if ( was_active && tick > 0.f && tick < 0.5f ) { if ( frames.size( ) < 2000 ) frames.push_back( tick * 1000.f ); else frames[ static_cast< std::size_t >( number ) * 7919u % 2000 ] = tick * 1000.f; }
             const bool seen = reader.refresh( f, nullptr );
             if ( learning )
             {
@@ -439,6 +542,14 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
         }
         loops++;
 
+        if ( now - last_frames > 0.5 && frames.size( ) > 200 )
+        {
+            last_frames = now;
+            sorted = frames;
+            const auto middle = sorted.begin( ) + sorted.size( ) / 2, slow = sorted.begin( ) + sorted.size( ) * 99 / 100;
+            std::nth_element( sorted.begin( ), middle, sorted.end( ) ); usual_frame = *middle;
+            std::nth_element( sorted.begin( ), slow, sorted.end( ) ); slow_frame = *slow;
+        }
         if ( now - last_status > 0.05 )
         {
             rate += ( static_cast< float >( loops / ( now - last_status ) ) - rate ) * 0.2f;
@@ -447,11 +558,13 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
             std::lock_guard g( shared.lock );
             auto& st = shared.status;
             st.mode = mode; st.sens = sens; st.ratio = ratio; st.from_game = from_game; st.locked = aimer.locked( ); st.flicks = aimer.report( ); st.live = monitor.live( ); st.size_read = aimer.size_read( ); st.error = f.error; st.changes = changes;
-            st.game_reset = game_reset;
+            st.game_reset = game_reset; st.usual_frame = usual_frame; st.slow_frame = slow_frame;
+            st.replaying = again.busy( ); st.replays = again.done( ); st.memory = aimer.memory( );
             st.rate = rate; st.late = static_cast< float >( learner.delay( ) * frame_time );
             st.count = 0; st.kind.clear( );
             for ( const auto& t : f.targets ) if ( t.health > 0.f && ( t.enemy || !settings.options.auto_detect ) && !st.count++ ) st.kind = menu::clean( t.class_name );
-            if ( message ) st.message = message;
+            if ( message ) { if ( !_strnicmp( message, "auto replay", 11 ) ) st.note = message; else st.message = message; }
+            if ( again.busy( ) && !message ) st.note.clear( );
             message = nullptr;
         }
         next = std::max( next + 0.001, now );
@@ -644,6 +757,10 @@ static int run_kovaaks( HINSTANCE instance, const home::place_t& place, bool& ag
 
     std::thread mouse( listen_mouse, std::ref( shared ) );
     scan_t scan;
+    std::wstring game_exe( 32768, L'\0' ), local( 32768, L'\0' );
+    DWORD long_exe = static_cast< DWORD >( game_exe.size( ) );
+    game_exe.resize( QueryFullProcessImageNameW( process, 0, game_exe.data( ), &long_exe ) ? long_exe : 0 );
+    local.resize( std::min< DWORD >( GetEnvironmentVariableW( L"LOCALAPPDATA", local.data( ), static_cast< DWORD >( local.size( ) ) ), 32767 ) );
     std::thread scanner( scan_targets, std::ref( shared ), std::ref( scan ), kvk::reader_t::read_fn( read ), base );
     std::thread worker( assist, std::ref( shared ), std::ref( scan ), kvk::reader_t::read_fn( read ), base, process, id, place.folder / home::log_name );
     kvk::reader_t reader( read, base );
@@ -658,6 +775,15 @@ static int run_kovaaks( HINSTANCE instance, const home::place_t& place, bool& ag
     RECT area{ };
     int seen_changes = 0;
     auto changed_at = clock_type::now( ), drawn = changed_at;
+
+    // What the last run showed of this computer goes to the settings, so the first run of tomorrow already has it.
+    const auto keep_memory = [ & ]
+    {
+        std::lock_guard g( shared.lock );
+        const auto& now = shared.status.memory; auto& kept = shared.settings.memory;
+        if ( now.runs == kept.runs || !now.runs ) return;
+        kept = now; dirty = true; changed_at = clock_type::now( );
+    };
 
     while ( shared.running )
     {
@@ -687,6 +813,7 @@ static int run_kovaaks( HINSTANCE instance, const home::place_t& place, bool& ag
         menu_down = pi;
         if ( !binding && down( VK_END ) && ( ours || playing ) ) break;
 
+        shared.menu_open = open;
         if ( open != was_open )
         {
             was_open = open;
@@ -711,7 +838,8 @@ static int run_kovaaks( HINSTANCE instance, const home::place_t& place, bool& ag
         if ( wanted != shown ) { ShowWindow( window, wanted ? ( open ? SW_SHOW : SW_SHOWNOACTIVATE ) : SW_HIDE ); shown = wanted; }
         if ( !wanted )
         {
-            if ( dirty ) { dirty = false; save( shared.settings ); }
+            keep_memory( );
+            if ( dirty ) { dirty = false; std::lock_guard g( shared.lock ); save( shared.settings ); }
             Sleep( 20 );
             continue;
         }
@@ -750,6 +878,7 @@ static int run_kovaaks( HINSTANCE instance, const home::place_t& place, bool& ag
             if ( status.sens.yaw != 0.f || status.sens.pitch != 0.f ) { shared.settings.sens = settings.sens = status.sens; dirty = true; changed_at = clock_type::now( ); }
         }
 
+        keep_memory( );
         ImGui_ImplDX11_NewFrame( );
         ImGui_ImplWin32_NewFrame( );
         POINT cursor{ };
