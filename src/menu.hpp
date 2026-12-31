@@ -16,7 +16,7 @@ struct status_t
     int game_reset = 0;
     std::string steam_name;
     float size_read = 0.f, rate = 0.f, late = 0.f;
-    int replays = 0;       // board::state_t; runs done one after the other with auto replay
+    int replays = 0;       // runs done one after the other with auto replay
     bool replaying = false;
     float usual_frame = 0.f, slow_frame = 0.f; // ms
     flick::memory_t memory;
