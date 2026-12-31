@@ -21,7 +21,6 @@ C++20 y Dear ImGui (Direct3D 11). `main.cpp` incluye todo lo demás; los `*_core
 | `stats_core.hpp` | Mide la run en vivo; `expect(goal)` dice cómo es una run de ese score |
 | `replay_core.hpp` | Encuentra y pulsa REPLAY |
 | `game_keys.hpp` | Lee de `Input.ini` la tecla de reiniciar |
-| `board_guard.hpp` | Lee si el envío de scores está desactivado. **Sin conectar** |
 | `settings.hpp`, `menu.hpp` | Ajustes (`kvk_aim.ini`, con migraciones por `engine`) y menú |
 
 ### Cómo funciona el motor (`flick_core.hpp`)

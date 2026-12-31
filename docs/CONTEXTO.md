@@ -33,6 +33,5 @@ En todos los modos se elige un **score** y de él salen los demás valores. El a
 
 ## Pendiente
 - **La 3.1 no está comprobada con una grabación nueva** en el juego real, solo en el simulador y con el juego falso en Wine.
-- **`board_guard.hpp` no está conectado.** Sabe leer si "Don't submit any scores to Leaderboard" está activado, pero `main.cpp` no lo usa, así que nada impide jugar una Challenge con el envío activado. Lo sano es conectarlo.
 - KovaaK's se actualiza y cambian sus direcciones: `src/kvk_offsets.hpp` solo vale para la versión con `build_timestamp 0x6b1afa62`.
 - Solo hay flicks grabados de un escenario de KovaaK's. Para otro hacen falta VODs de ese escenario.

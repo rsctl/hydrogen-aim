@@ -5,7 +5,7 @@ Add main.cpp, app.rc, every .cpp inside imgui (imgui, imgui_draw, imgui_tables, 
 Link: d3d11.lib d3dcompiler.lib dwmapi.lib winmm.lib advapi32.lib shell32.lib comdlg32.lib
 Linker, Manifest File, Generate Manifest: No (app.rc already carries app.manifest).
 
-KovaaK's part: flick_core.hpp (engine) and flick_library.hpp (826 flicks and the first one of five 1wall 6targets small runs: 1800, 1821, 1880, 1900 and 1902), stats_core.hpp (the run measured live and what each score looks like), replay_core.hpp (auto replay) and board_guard.hpp (reads whether "Don't submit any scores to Leaderboard" is on; NOT connected: main.cpp does not use it yet).
+KovaaK's part: flick_core.hpp (engine) and flick_library.hpp (826 flicks and the first one of five 1wall 6targets small runs: 1800, 1821, 1880, 1900 and 1902), stats_core.hpp (the run measured live and what each score looks like) and replay_core.hpp (auto replay).
 On Linux: build.sh does all of the MinGW part below.
 
 Browser part: browser_run.hpp (window), browser_menu.hpp (menu), browser_engine.hpp (unpacks the engine and talks with it), browser_helpers.hpp (circle, markers and mouse).
