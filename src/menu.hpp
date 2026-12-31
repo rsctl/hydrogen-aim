@@ -169,8 +169,8 @@ namespace menu
     inline bool flicking( flick::params_t& k )
     {
         bool c = ImGui::Checkbox( "auto click", &k.auto_click ); tip( "shoots when the replayed flick reaches the target, with the timing of the recording" );
-        static constexpr const char* styles[ ] = { "by score", "classic (1800)", "glide (1900)" };
-        c |= ImGui::Combo( "style", &k.style, styles, 3 ); tip( "how the recorded players aim. classic goes past the target, comes back and stops before the shot. glide stops just short of it, slides in and shoots while still moving: that is how 1900 is made. by score uses glide from 1850 up" );
+        static constexpr const char* styles[ ] = { "by score", "classic (1800)", "glide (1900)", "careful (1880)" };
+        c |= ImGui::Combo( "style", &k.style, styles, 4 ); tip( "how the recorded players aim. classic goes past the target, comes back and stops before the shot. glide stops just short of it, slides in and shoots while still moving: that is how 1900 is made. careful is a quick stroke that ends on the target, then the hand stays still on it 70 to 90 ms before the shot, with almost no pauses: the 1880 player. by score uses classic under 1840, careful up to 1894 and glide from 1895" );
         c |= slider( "target size", k.size, 0.f, 3.f, "%.2f deg", "radius of the target as seen on screen. it sets how long each flick takes. 0.43 is the one of 1 wall 6 targets small; 0 reads it from the game" );
         c |= slider( "variety", k.variety, 1.f, 100.f, "%.0f%%", "how many recorded flicks may be chosen for one target. low values repeat the closest ones more" );
         c |= slider( "shape variation", k.shape, 0.f, 200.f, "%.0f%%", "bends the path and rhythm of every flick a little, so no two are the same" );
@@ -204,7 +204,7 @@ namespace menu
 
         if ( ImGui::CollapsingHeader( "flicking", ImGuiTreeNodeFlags_DefaultOpen ) )
         {
-            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and makes up for the time this game and this computer add. it never makes more shots per second than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890. under 1900 he also stays on the target a little before the button, as slower players do" );
+            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and makes up for the time this game and this computer add. it never makes more shots per second than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890. from 1840 to 1894 it plays as the 1880 player of the recordings: a quick stroke onto the target, the hand still on it a moment, then the button" );
             r.changed |= slider( "score spread", o.flick.spread, 0.f, 40.f, "%.0f", "how much the goal changes from one run to the next, so they do not all end the same. two of every three stay inside it" );
             r.changed |= slider( "score limit", s.limit, 0.f, 2000.f, s.limit < 1.f ? "off" : "%.0f", "the run goes for a score under this. if it still goes over, the flicking ends and the reset key of the game is pressed. 0 is off" );
             std::string preset = s.preset;

@@ -106,7 +106,7 @@ inline settings_t parse_settings( std::istream& in )
     num( "flick_variety", k.variety, 1.f, 100.f );
     num( "flick_shape", k.shape, 0.f, 200.f );
     num( "flick_choice_noise", k.choice_noise, 0.f, 300.f );
-    { float style = 0.f; num( "flick_style", style, 0.f, 2.f ); k.style = static_cast< int >( style ); }
+    { float style = 0.f; num( "flick_style", style, 0.f, 3.f ); k.style = static_cast< int >( style ); }
     num( "score_spread", k.spread, 0.f, 60.f );
     num( "flick_click_area", k.click_area, 5.f, 100.f );
     num( "flick_misses", k.misses, 0.f, 500.f );
