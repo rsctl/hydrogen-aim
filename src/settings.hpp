@@ -136,7 +136,14 @@ inline settings_t parse_settings( std::istream& in )
         if ( std::fabs( k.spread - 3.f ) < 0.05f ) k.spread = fresh.spread;
         if ( std::fabs( k.first_delay - 190.f ) < 0.5f ) k.first_delay = fresh.first_delay;
     }
-    else if ( v[ "engine" ] != "6" ) apply_preset( s, preset_names[ 1 ] );
+    // Engine 6: the goals around 1880 go to the new one, that lands between 1870 and 1890.
+    else if ( v[ "engine" ] != "6" && v[ "engine" ] != "7" ) apply_preset( s, preset_names[ 1 ] );
+    if ( v[ "engine" ] == "5" || v[ "engine" ] == "6" )
+    {
+        const flick::params_t fresh;
+        if ( k.goal > 1840.f && k.goal < 1910.f ) k.goal = fresh.goal;
+        if ( std::fabs( k.spread - 6.f ) < 0.05f ) k.spread = fresh.spread;
+    }
 
     auto& w = s.visuals;
     const auto color = [ & ]( const std::string& k, float* out ) { for ( int i = 0; i < 4; i++ ) num( ( k + "_" + "rgba"[ i ] ).c_str( ), out[ i ], 0.f, 1.f ); };
@@ -153,7 +160,7 @@ inline void write_settings( std::ostream& out, const settings_t& s )
     const auto& o = s.options; const auto& w = s.visuals;
     const auto put = [ & ]( const std::string& k, const auto& v ) { out << k << " = " << v << "\n"; };
     const auto color = [ & ]( const std::string& k, const float* v ) { for ( int i = 0; i < 4; i++ ) put( k + "_" + "rgba"[ i ], v[ i ] ); };
-    put( "engine", 6 ); put( "menu_x", s.menu_x ); put( "menu_y", s.menu_y );
+    put( "engine", 7 ); put( "menu_x", s.menu_x ); put( "menu_y", s.menu_y );
     put( "dpi", s.dpi ); put( "cm_per_360", s.cm ); put( "log", s.log ); put( "enabled", s.enabled ); put( "key", s.key ); put( "key_mode", s.key_mode ); put( "menu_key", s.menu_key ); put( "reset_key", s.reset_key ); put( "sens_yaw", s.sens.yaw ); put( "sens_pitch", s.sens.pitch ); put( "sens_ratio_yaw", s.ratio.yaw ); put( "sens_ratio_pitch", s.ratio.pitch );
     put( "score_limit", s.limit );
     put( "fov_radius", o.fov_radius ); put( "aim_height", o.aim_height );

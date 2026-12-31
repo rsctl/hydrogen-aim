@@ -180,7 +180,7 @@ namespace menu
         c |= slider( "first speed", k.first_speed, 50.f, 150.f, "%.0f%%", "speed of the first flick of the run. it is slower than the others. 100% as in the videos" );
         c |= slider( "pauses", k.pauses, 0.f, 300.f, "%.0f%%", "how often he stays on the dead target a moment before going on, as the players do in one flick of ten. 100% as in the videos of 1800 and 1900" );
         c |= slider( "click area", k.click_area, 5.f, 100.f, "%.0f%%", "share of the target radius where the click is allowed. 100% clicks where he did" );
-        c |= slider( "misses", k.misses, 0.f, 300.f, "%.0f%%", "100% misses like the recorded players: 4 to 7 of 200 shots, spread over the run. from the middle of the run on, one is added or taken out when the score it is heading to goes 11 points off the goal. after a miss he goes on, and half of the times comes back at once" );
+        c |= slider( "misses", k.misses, 0.f, 300.f, "%.0f%%", "100% is a calm run: about 3 of 200 shots, from 1 to 6. more misses ask for more kills per second to reach the same goal, so the hand has to go faster. one is added or taken out when the pace alone cannot land on the goal. after a miss he goes on, and half of the times comes back at once" );
         c |= slider( "button hold", k.press, 0.f, 150.f, "%.0f ms", "median time the button stays pressed. it changes from click to click" );
         c |= slider( "correction", k.correction, 1.f, 60.f, "%.0f /s", "how fast the crosshair is brought back in when a flick lands outside" );
         return c;
@@ -204,9 +204,9 @@ namespace menu
 
         if ( ImGui::CollapsingHeader( "flicking", ImGuiTreeNodeFlags_DefaultOpen ) )
         {
-            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the hand never goes faster than the recorded players for that score: the run lands on it with one miss more or one less, as a player's run does" );
+            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and it is never faster than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890" );
             r.changed |= slider( "score spread", o.flick.spread, 0.f, 40.f, "%.0f", "how much the goal changes from one run to the next, so they do not all end the same. two of every three stay inside it" );
-            r.changed |= slider( "score limit", s.limit, 0.f, 2000.f, s.limit < 1.f ? "off" : "%.0f", "the run is kept 10 points under this. if it still goes over, the flicking ends and the reset key of the game is pressed. 0 is off" );
+            r.changed |= slider( "score limit", s.limit, 0.f, 2000.f, s.limit < 1.f ? "off" : "%.0f", "the run goes for a score under this. if it still goes over, the flicking ends and the reset key of the game is pressed. 0 is off" );
             std::string preset = s.preset;
             if ( pick( "preset", preset, preset_names, preset_names, 2, "settings made for one scenario. changing a value below keeps them but shows custom" ) ) { apply_preset( s, preset ); r.changed = true; }
             const auto before = r.changed;
