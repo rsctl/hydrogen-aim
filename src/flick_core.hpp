@@ -166,16 +166,21 @@ namespace flick
                     const double tau = now - t0_;
                     // Before the first move of a run, or after the key is pressed, the hand is still.
                     if ( tau < 0.5 * step_ - 1e-6 ) { velocity_ = velocity_ * std::exp( -dt / 0.04f ); next = plan_ + velocity_ * dt; }
-                    else next = place( t->at, path( std::min( tau, end_ + step_ ) ) );
+                    else
+                    {
+                        // While he makes sure, the hand goes on slower to the end of its way.
+                        const double slow = hold_ > 0.0 && tau > click_ - lead_ ? click_ - lead_ + 0.6 * ( tau - click_ + lead_ ) : tau;
+                        next = place( t->at, path( std::min( slow, end_ + step_ ) ) );
+                    }
                     // The game shows the kill a little after the button: the click goes that much before the end of the recorded way,
                     // so the hand around the kill looks as in the recording. If it is not inside yet, it waits for it.
-                    if ( tau >= click_ - lead_ )
+                    if ( tau >= click_ - lead_ + hold_ )
                     {
                         const float off = len( offset( t->at, camera_ + ( next - plan_ ) ) );
                         const bool good = planned_miss_ ? off > r * 1.08f : off <= area;
                         if ( !p.auto_click || p.closing ) { state_ = state_t::correct; if ( planned_miss_ ) { planned_miss_ = false; aim_ = { }; } }
                         else if ( good ) shoot( p, o, now );
-                        else if ( tau < click_ + step_ ) { }
+                        else if ( tau < click_ + step_ + hold_ ) { }
                         else { state_ = state_t::correct; planned_miss_ = false; report_.outside++; }
                     }
                 }
@@ -303,7 +308,7 @@ namespace flick
         }
 
         // How long a shot takes here is remembered for the next run.
-        void learn_pace( ) { if ( asked_ > 60.f ) here_ += 0.6f * ( std::clamp( spent_ / asked_, 0.27f, 0.38f ) - here_ ); }
+        void learn_pace( ) { if ( asked_ > 60.f ) learned_ = true, here_ += 0.6f * ( std::clamp( spent_ / asked_, 0.27f, 0.38f ) - here_ ); }
 
         // Points of a run are 10 kills^2 / shots, so nearly 10 for every shot and 20 less for every miss: a run lands on its score when it has made
         // goal / 10 + 2 misses shots at the end. The misses are few and decided before, and the pace does the rest, slowly and all the time.
@@ -323,7 +328,9 @@ namespace flick
             const auto left = [ & ] { return static_cast< float >( misses_.size( ) ); };
             const float usual = 60.f / ( whole( std::max( 1.f, made + left( ) ) ) * S.shot ) * pace_base;
             // What a shot takes in this game and this computer at pace 1: it starts from the last run and is measured all the time.
-            const float natural = ( 14.f * here_ + spent_ ) / ( 14.f + asked_ );
+            // Before any run has been measured, the moment he stays on the target before the button is counted in.
+            const float first_guess = learned_ ? 0.f : std::clamp( ( S.goal - goal ) / ( S.goal - 1790.f ), 0.f, 1.f ) * 0.040f;
+            const float natural = ( 14.f * ( here_ + first_guess ) + spent_ ) / ( 14.f + asked_ );
             // Nobody shoots faster than the players of the recording, nor falls asleep. It is the time a shot really takes that counts:
             // where the game or the computer add some, the hand makes up for it.
             const float same = S.shot / pace_base / natural;
@@ -563,6 +570,14 @@ namespace flick
                 mean_dev_ += 0.05f * ( dev - mean_dev_ );
             }
             lead_ = opening ? 0.f : std::clamp( lead_ms / 1000.f * std::exp( 0.25f * g( ) ), 0.f, 0.025f );
+            // On the target he makes sure before the button: the 1900 players hardly, the one of 1790 about 50 ms more. In between, by the score.
+            // Half the times nothing, the others a moment, now and then a long one.
+            hold_ = 0.0;
+            if ( !opening && !planned_miss_ )
+            {
+                const float sure = std::clamp( ( S.goal - aim_for( p ) ) / ( S.goal - 1790.f ), 0.f, 1.f ) * 0.040f;
+                if ( uni_( rng_ ) < 0.5f ) hold_ = std::min( 0.09, -2.0 * sure * std::log( std::max( 1e-4, static_cast< double >( uni_( rng_ ) ) ) ) );
+            }
             jump_ = { }; push_ = { };
             const v2 p0 = path( 0.5 * step_ ), p1 = path( 0.5 * step_ + 0.004 );
             jump_ = c - p0;
@@ -600,12 +615,12 @@ namespace flick
             s = s + left * ( D_ * half * ( lean_ * ( slant_mid_ + slant_early_ * std::cos( 3.1415927f * along ) ) + arc_ ) );
             const float blend = smooth01( ( u - 0.3f ) / 0.55f );
             s = s + ( aim_ - turn( finish_, cos_, sin_ ) ) * blend;
-            const float x = std::clamp( static_cast< float >( ( tau - click_ ) / leave_time ) + 1.f, 0.f, 1.f );
+            const float x = std::clamp( static_cast< float >( ( tau - click_ - hold_ ) / leave_time ) + 1.f, 0.f, 1.f );
             return s + leave_ * ( x * x ) + ( jump_ + push_ * since ) * std::exp( -since / fade_jump );
         }
 
         static constexpr float follow = 45.f, fade_jump = 0.027f, pool_share = 0.5f, free_start = 8.f, leave_time = 0.025f, aim_over = 1.004f, keep_less = 0.f;
-        static constexpr float pause_rate = 0.085f, catch_up = 0.3f;
+        static constexpr float pause_rate = 0.075f, catch_up = 0.3f;
         float last_dev_ = 0.f, mean_dev_ = 0.f;
         static constexpr float pace_base = 0.95f;                // the replayed flicks with the pauses of the players take 5 % more than the recordings alone
     public:
@@ -632,7 +647,8 @@ namespace flick
         float edge_ = 0.86f, ceiling_ = 0.94f, luck_ = 0.f, wave_ = 0.f, swing_ = 0.03f, slant_mid_ = 0.f, slant_early_ = 0.f;
         float lean_ = 0.f, arc_ = 0.f, spent_ = 0.f, asked_ = 0.f, lead_ = 0.f, here_ = 0.315f;
         int added_ = 0;
-        double steered_ = -10.0, after_ = 0.0, busy_ = -10.0;    // busy: the last moment with a flick going on
+        bool learned_ = false;
+        double steered_ = -10.0, after_ = 0.0, busy_ = -10.0, hold_ = 0.0;  // busy: the last moment with a flick going on; hold: seconds on the target before the button
         double planned_until_ = 0.0;
         bool known_ = false, planned_miss_ = false;
         v2 plan_, camera_, velocity_, error_, aim_, finish_, came_, jump_, push_, leave_, hand_;
