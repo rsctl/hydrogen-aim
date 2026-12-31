@@ -26,4 +26,4 @@ Lee esto entero y después `docs/CONTEXTO.md`. No hace falta ninguna memoria de 
 - Si cambias `src/engine/app`, hay que **rehacer `src/engine.tar.xz`** (pasos en `src/build.txt`) o el exe seguirá con el motor viejo.
 - `src/flick_library.hpp` es generado: no lo edites a mano (`genall.py` y luego `genlib.py`).
 - No uses `near` ni `far` como nombres de variables: son macros de Windows y solo falla al compilar con MinGW/MSVC, no en el simulador.
-- Al terminar, actualiza `docs/HISTORIAL.md`, haz commit y pon la etiqueta `vX.Y`.
+- Al terminar, actualiza `docs/HISTORIAL.md`, haz un commit por versión con el título `Hydrogen X.Y`.

@@ -27,4 +27,4 @@ Linux: `apt install mingw-w64` y `src/build.sh`. Visual Studio 2022: los pasos e
 - `tools/sim/`: simulador del escenario, para saber qué score sale sin abrir el juego.
 - `tools/wine/`: un juego falso para probar el `.exe` en Linux.
 
-Cada versión de la 2.5 a la 3.1 es un commit con su etiqueta (`v2.5` … `v3.1`): `git diff v3.0 v3.1 -- src`.
+Cada versión de la 2.5 a la 3.1 es un commit (`git log --oneline`). Para ver qué cambió de la 3.0 a la 3.1: `git diff 0196754 b564343 -- src`.
