@@ -216,6 +216,7 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
     aim::first_check_t first;
     aim::snap_t snap;
     run::tracker_t run;
+    stats::monitor_t monitor;
     bool pointer = false, limited = false;
     double reset_up = 0.0, last_keys = -99.0;
     int reset_sent = 0, game_reset = 0;
@@ -242,6 +243,18 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
     bool was_active = false, trusted = false;
     float trusted_yaw = 0.f;
     int why = 0; // for the log: what stopped the hand since the last line
+    // One line for every run, with what was measured and why it was stopped.
+    const auto save_run = [ & ]( const char* reason )
+    {
+        const auto& r = run.score( ); const auto& l = monitor.live( );
+        if ( !settings.log || l.flicks < 10 ) return;
+        const auto file = log_file.parent_path( ) / "kvk_aim_runs.csv";
+        std::error_code e;
+        const bool fresh = !std::filesystem::exists( file, e );
+        std::ofstream out( file, std::ios::app );
+        if ( fresh ) out << "score,kills,shots,seconds,best_kills_per_second,quickest_ms,flick_speed,click_wait_ms,exact_stops,stopped\n";
+        out << r.score( ) << ',' << r.kills << ',' << r.shots << ',' << l.seconds << ',' << l.best_rate << ',' << l.quickest << ',' << l.speed << ',' << l.wait << ',' << l.exact << ',' << ( reason ? reason : "" ) << '\n';
+    };
     const auto let_go = [ & ]( int reason ) { if ( aimer.locked( ) ) why |= reason; aimer.release( ); };
 
     while ( shared.running && WaitForSingleObject( process, 0 ) != WAIT_OBJECT_0 )
@@ -295,12 +308,20 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
 
         run.tick( front, pointer, shared.clicks, now );
         // The scenario is over: the key is off again, and on the next one it has to be pressed.
-        if ( run.take_end( ) ) { toggled = false; let_go( 1 ); button.release( ); }
-        if ( run.take_start( ) ) { aimer.new_run( ); limited = false; }
+        if ( run.take_end( ) ) { toggled = false; let_go( 1 ); button.release( ); if ( !limited ) save_run( nullptr ); }
+        if ( run.take_start( ) ) { aimer.new_run( ); monitor.new_run( ); limited = false; }
 
         // Over the limit: the scenario is stopped with the reset key of the game, once, and nothing moves again until a new run begins.
-        if ( !limited && settings.enabled && settings.limit >= 1.f && front && !pointer && !run.score( ).over && run.score( ).score( ) > settings.limit )
+        // The score is one limit; how the run is being played, measured from the game itself, is the other.
+        const char* over = nullptr;
+        if ( !limited && settings.enabled && front && !pointer && !run.score( ).over )
         {
+            if ( settings.limit >= 1.f && run.score( ).score( ) > settings.limit ) over = "score";
+            else over = monitor.check( settings.stats, run.score( ).kills, run.score( ).shots, now );
+        }
+        if ( over )
+        {
+            save_run( over );
             limited = true;
             toggled = false;
             aimer.release( );
@@ -319,7 +340,7 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
         const bool wanted = settings.key_mode == "always" || ( settings.key_mode == "toggle" ? toggled : pressed );
         const bool active = settings.enabled && front && mode != play_t::unknown && sens.ready( ) && wanted && !limited && f.error.empty( );
         scan.fast = front && mode != play_t::unknown;
-        if ( !active ) { if ( was_active ) let_go( !front ? 2 : mode == play_t::unknown ? 4 : !f.error.empty( ) ? 8 : 16 ); else aimer.release( ); button.release( ); }
+        if ( !active ) { if ( was_active ) monitor.pause( ); if ( was_active ) let_go( !front ? 2 : mode == play_t::unknown ? 4 : !f.error.empty( ) ? 8 : 16 ); else aimer.release( ); button.release( ); }
         was_active = active;
         button.update( stamp );
 
@@ -391,7 +412,7 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
                 const double late = std::clamp( learner.delay( ) * frame_time, 0.002, 0.08 );
                 run.see( aimer.watch( settings.options, f, now ), now );
                 aimer.lead( static_cast< float >( std::clamp( 2000.0 * frame_time, 2.0, 18.0 ) ) );
-                if ( active ) aimer.see( settings.options, f, width, now, late );
+                if ( active ) { aimer.see( settings.options, f, width, now, late ); monitor.see( aimer.seen( ), aimer.targets( ), now ); }
                 if ( active && settings.log && log_lines < 400000 )
                 {
                     if ( !log_lines++ ) { log.open( log_file ); log << "version,4\ntime,game_time,cam_yaw,cam_pitch,fov,mouse_x,mouse_y,sent_x,sent_y,shot,target,plan_yaw,plan_pitch,seen_yaw,seen_pitch,state,sens_yaw,sens_pitch,game_yaw,game_pitch,late,size,targets,goal,tempo,moves,stopped,lost_clicks,frame_ms\n"; }
@@ -425,7 +446,7 @@ static void assist( shared_t& shared, scan_t& scan, kvk::reader_t::read_fn read,
             last_status = now;
             std::lock_guard g( shared.lock );
             auto& st = shared.status;
-            st.mode = mode; st.sens = sens; st.ratio = ratio; st.from_game = from_game; st.locked = aimer.locked( ); st.flicks = aimer.report( ); st.size_read = aimer.size_read( ); st.error = f.error; st.changes = changes;
+            st.mode = mode; st.sens = sens; st.ratio = ratio; st.from_game = from_game; st.locked = aimer.locked( ); st.flicks = aimer.report( ); st.live = monitor.live( ); st.size_read = aimer.size_read( ); st.error = f.error; st.changes = changes;
             st.game_reset = game_reset;
             st.rate = rate; st.late = static_cast< float >( learner.delay( ) * frame_time );
             st.count = 0; st.kind.clear( );

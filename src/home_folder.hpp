@@ -20,6 +20,7 @@ namespace home
     inline constexpr const wchar_t* script_name = L"browser-aiming.ps1";
     inline constexpr const wchar_t* settings_name = L"kvk_aim.ini";
     inline constexpr const wchar_t* log_name = L"kvk_aim_log.csv";
+    inline constexpr const wchar_t* runs_name = L"kvk_aim_runs.csv";
 
     inline std::wstring lower( std::wstring s ) { for ( auto& c : s ) if ( c >= L'A' && c <= L'Z' ) c = static_cast< wchar_t >( c + 32 ); return s; }
     inline bool program( const std::wstring& name, const wchar_t* start ) { const auto n = lower( name ); return n.rfind( start, 0 ) == 0 && n.size( ) > 4 && n.substr( n.size( ) - 4 ) == L".exe"; }
@@ -122,7 +123,7 @@ namespace home
         for ( const auto& f : fs::directory_iterator( folder, ec ) )
         {
             const auto n = lower( f.path( ).filename( ).wstring( ) );
-            if ( program( n, L"kvk_aim" ) || n == lower( exe_name ) || n == settings_name || n == std::wstring( settings_name ) + L".new" || n == log_name || n == script_name || n == std::wstring( script_name ) + L".new" ) gone.push_back( f.path( ) );
+            if ( program( n, L"kvk_aim" ) || n == lower( exe_name ) || n == settings_name || n == std::wstring( settings_name ) + L".new" || n == log_name || n == runs_name || n == script_name || n == std::wstring( script_name ) + L".new" ) gone.push_back( f.path( ) );
         }
         for ( const auto& f : gone ) for ( int i = 0; i < 20 && fs::exists( f, ec ) && !fs::remove( f, ec ); i++ ) Sleep( 100 );
         fs::remove( folder, ec );
@@ -158,6 +159,10 @@ namespace home
             if ( auto text = read( p ); !text.empty( ) ) { out.settings = std::move( text ); newest = when; }
         }
 
+        // The list of runs goes along to the new folder.
+        std::string runs;
+        for ( const auto& p : places ) if ( runs.empty( ) ) runs = read( p.parent_path( ) / runs_name );
+
         const auto same = [ & ]( const fs::path& a, const fs::path& b ) { std::error_code e; return a == b || fs::equivalent( a, b, e ); };
         if ( !inside && installed( target ) ) { remove_install( target ); out.replaced = true; }
         for ( const auto& b : before ) if ( !b.empty( ) && !same( b, target ) && !same( b, here ) && installed( b ) ) { remove_install( b ); out.replaced = true; }
@@ -178,6 +183,7 @@ namespace home
             }
         }
         if ( !out.settings.empty( ) ) write( out.folder / settings_name, out.settings );
+        if ( !runs.empty( ) && !fs::exists( out.folder / runs_name, ec ) ) write( out.folder / runs_name, runs );
         if ( !out.keep.empty( ) )
         {
             const auto u = out.folder.u8string( );

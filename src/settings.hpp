@@ -5,6 +5,7 @@
 #include <ostream>
 #include <string>
 #include "aim_core.hpp"
+#include "stats_core.hpp"
 
 struct visuals_t
 {
@@ -24,6 +25,7 @@ struct settings_t
     int reset_key = 0; // the key that resets the run in the game, 0 = the one its own settings have
     std::string key_mode = "hold";
     float limit = 0.f; // score that stops the scenario, 0 = none
+    stats::limits_t stats; // the same for how it is played
     std::string preset = "1 wall 6 targets small";
     aim::sensitivity_t sens, ratio{ 1.f, 1.f };
     float dpi = 800.f, cm = 0.f; // cm per 360 typed by hand, 0 = automatic
@@ -106,10 +108,12 @@ inline settings_t parse_settings( std::istream& in )
     num( "flick_variety", k.variety, 1.f, 100.f );
     num( "flick_shape", k.shape, 0.f, 200.f );
     num( "flick_choice_noise", k.choice_noise, 0.f, 300.f );
-    { float style = 0.f; num( "flick_style", style, 0.f, 3.f ); k.style = static_cast< int >( style ); }
+    { float style = 0.f; num( "flick_style", style, 0.f, 4.f ); k.style = static_cast< int >( style ); }
     num( "score_spread", k.spread, 0.f, 60.f );
     num( "flick_click_area", k.click_area, 5.f, 100.f );
     num( "flick_misses", k.misses, 0.f, 500.f );
+    num( "flick_micro", k.micro, 0.f, 300.f );
+    num( "flick_wait", k.wait, 0.f, 150.f );
     num( "flick_press", k.press, 0.f, 200.f );
     num( "flick_correction", k.correction, 1.f, 80.f );
     num( "flick_size", k.size, 0.f, 10.f );
@@ -119,6 +123,13 @@ inline settings_t parse_settings( std::istream& in )
     num( "pauses", k.pauses, 0.f, 300.f );
     for ( const char* p : preset_names ) if ( v[ "preset" ] == p ) s.preset = p;
     num( "score_limit", s.limit, 0.f, 5000.f );
+    flag( "stats_limit", s.stats.on );
+    num( "stats_rate", s.stats.rate, 0.f, 10.f );
+    num( "stats_quickest", s.stats.quickest, 0.f, 1000.f );
+    num( "stats_speed", s.stats.speed, 0.f, 300.f );
+    num( "stats_wait", s.stats.wait, 0.f, 1000.f );
+    num( "stats_exact", s.stats.exact, 0.f, 100.f );
+    num( "stats_accuracy", s.stats.accuracy, 0.f, 100.f );
     num( "menu_x", s.menu_x, -20000.f, 20000.f );
     num( "menu_y", s.menu_y, -20000.f, 20000.f );
     // A file of an older engine: its aim values meant something else. Keys, sensitivity and colours stay.
@@ -137,12 +148,18 @@ inline settings_t parse_settings( std::istream& in )
         if ( std::fabs( k.first_delay - 190.f ) < 0.5f ) k.first_delay = fresh.first_delay;
     }
     // Engine 6: the goals around 1880 go to the new one, that lands between 1870 and 1890.
-    else if ( v[ "engine" ] != "6" && v[ "engine" ] != "7" ) apply_preset( s, preset_names[ 1 ] );
+    else if ( v[ "engine" ] != "6" && v[ "engine" ] != "7" && v[ "engine" ] != "8" ) apply_preset( s, preset_names[ 1 ] );
     if ( v[ "engine" ] == "5" || v[ "engine" ] == "6" )
     {
         const flick::params_t fresh;
         if ( k.goal > 1840.f && k.goal < 1910.f ) k.goal = fresh.goal;
         if ( std::fabs( k.spread - 6.f ) < 0.05f ) k.spread = fresh.spread;
+    }
+    // Engine 7 always landed on the same score, and its style for 1880 was the careful one.
+    if ( v[ "engine" ] == "7" )
+    {
+        if ( std::fabs( k.spread - 4.f ) < 0.05f ) k.spread = flick::params_t{ }.spread;
+        if ( k.style == 3 ) k.style = 0;
     }
 
     auto& w = s.visuals;
@@ -160,14 +177,16 @@ inline void write_settings( std::ostream& out, const settings_t& s )
     const auto& o = s.options; const auto& w = s.visuals;
     const auto put = [ & ]( const std::string& k, const auto& v ) { out << k << " = " << v << "\n"; };
     const auto color = [ & ]( const std::string& k, const float* v ) { for ( int i = 0; i < 4; i++ ) put( k + "_" + "rgba"[ i ], v[ i ] ); };
-    put( "engine", 7 ); put( "menu_x", s.menu_x ); put( "menu_y", s.menu_y );
+    put( "engine", 8 ); put( "menu_x", s.menu_x ); put( "menu_y", s.menu_y );
     put( "dpi", s.dpi ); put( "cm_per_360", s.cm ); put( "log", s.log ); put( "enabled", s.enabled ); put( "key", s.key ); put( "key_mode", s.key_mode ); put( "menu_key", s.menu_key ); put( "reset_key", s.reset_key ); put( "sens_yaw", s.sens.yaw ); put( "sens_pitch", s.sens.pitch ); put( "sens_ratio_yaw", s.ratio.yaw ); put( "sens_ratio_pitch", s.ratio.pitch );
     put( "score_limit", s.limit );
+    put( "stats_limit", s.stats.on ); put( "stats_rate", s.stats.rate ); put( "stats_quickest", s.stats.quickest ); put( "stats_speed", s.stats.speed );
+    put( "stats_wait", s.stats.wait ); put( "stats_exact", s.stats.exact ); put( "stats_accuracy", s.stats.accuracy );
     put( "fov_radius", o.fov_radius ); put( "aim_height", o.aim_height );
     const auto& k = o.flick;
     put( "preset", s.preset );
     put( "flick_auto_click", k.auto_click ); put( "score_goal", k.goal ); put( "flick_variety", k.variety ); put( "flick_shape", k.shape );
-    put( "flick_choice_noise", k.choice_noise ); put( "flick_style", k.style ); put( "score_spread", k.spread ); put( "flick_click_area", k.click_area ); put( "flick_misses", k.misses );
+    put( "flick_choice_noise", k.choice_noise ); put( "flick_style", k.style ); put( "score_spread", k.spread ); put( "flick_click_area", k.click_area ); put( "flick_misses", k.misses ); put( "flick_micro", k.micro ); put( "flick_wait", k.wait );
     put( "flick_press", k.press ); put( "flick_correction", k.correction ); put( "flick_size", k.size );
     put( "flick_flow", k.flow ); put( "first_delay", k.first_delay ); put( "first_speed", k.first_speed ); put( "pauses", k.pauses );
     put( "shown_name", w.name ); put( "shown_name_x", w.name_x ); put( "shown_name_y", w.name_y );

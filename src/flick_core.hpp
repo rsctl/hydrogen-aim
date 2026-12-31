@@ -21,11 +21,13 @@ namespace flick
 
     inline constexpr float recorded_radius = 0.43f;
 
-    // Three ways of playing the same scenario, each measured in its own recordings.
+    // Four ways of playing the same scenario, each measured in its own recordings.
     // classic, 1800 points: the first stroke reaches the target or passes it, the hand comes back and stops before the shot.
     // glide, 1900 points: the first stroke stops 0.6 to 1 degrees short, waits a moment, slides in the same way and shoots while still moving. No way back, so the same speed gives more.
     // careful, 1880 points: a faster first stroke than both, that ends on the target; the hand stops on it and stays 70 to 90 ms before the shot.
     // Very even: almost no pauses after the kills, and only 3 misses in 194 shots.
+    // steady, 1821 points and as many shots as a run of 1880 with two misses less: the slowest hand of all, 15 % under the others. It leaves with the click, in a straight line,
+    // stops 0.2 to 0.4 degrees short and now and then a whole degree, puts it right and then shoots. The time it does not lose anywhere else is what pays for it.
     struct style_t
     {
         float goal, misses;                                             // score of the recordings, % of shots missed
@@ -41,19 +43,24 @@ namespace flick
         float pace;                                                     // replay speed of his flicks that gives his own shots per second
         float pause;                                                    // share of the flicks where a pause is added after the kill: his recordings have them already or not
         float uneven;                                                   // time noise added to every flick: his own unevenness is already in his recordings
+        float miss_near, miss_far;                                      // where a miss lands, in radius of the target
+        float quickest;                                                 // seconds: no flick is shorter
+        float micro;                                                    // size of the corrections beside the target: a little is lost between the frames of the game
+        float wait;                                                     // seconds he stays on the target that the recorded end does not have
     };
     inline constexpr style_t styles[] = {
-        { 1800.f, 2.1f, 0.1033f, 0.0794f, 0.0044f, 0.322f, 7.5f, 0.37f, 3.3f, 0.06f, 0.22f, 4.5f, 8.f, 2.0f, 0.0127f, 0.0468f, 0.023f, 0.021f, 0.035f, 0.25f, 0.f, 0, library_split, 0, starts_split, 0.95f, 0.075f, 0.045f },
-        { 1901.5f, 1.6f, 0.1265f, 0.0636f, 0.0028f, 0.299f, 2.6f, 0.2f, 0.8f, 0.06f, 0.11f, 5.3f, 4.f, 1.6f, 0.0230f, 0.0095f, 0.f, 0.007f, 0.04f, 0.55f, -0.025f, library_split, library_split2, starts_split, starts_split2, 0.95f, 0.075f, 0.045f },
-        { 1880.46f, 1.55f, 0.1195f, 0.0755f, 0.0036f, 0.3093f, 5.05f, 0.285f, 2.05f, 0.06f, 0.165f, 4.9f, 6.f, 1.8f, 0.018f, 0.028f, 0.012f, 0.014f, 0.03f, 0.4f, 0.f, library_split2, library_size, starts_split, starts_size, 0.97f, 0.003f, 0.012f },
+        { 1800.f, 2.1f, 0.1033f, 0.0794f, 0.0044f, 0.322f, 7.5f, 0.37f, 3.3f, 0.06f, 0.22f, 4.5f, 8.f, 2.0f, 0.0127f, 0.0468f, 0.023f, 0.021f, 0.035f, 0.25f, 0.f, 0, library_split, 0, starts_split, 0.95f, 0.075f, 0.045f, 1.2f, 2.3f, 0.12f, 1.f, 0.f },
+        { 1901.5f, 1.6f, 0.1265f, 0.0636f, 0.0028f, 0.299f, 2.6f, 0.2f, 0.8f, 0.06f, 0.11f, 5.3f, 4.f, 1.6f, 0.0230f, 0.0095f, 0.f, 0.007f, 0.04f, 0.55f, -0.025f, library_split, library_split2, starts_split, starts_split2, 0.95f, 0.075f, 0.045f, 1.2f, 2.3f, 0.12f, 1.f, 0.f },
+        { 1880.46f, 1.55f, 0.1195f, 0.0755f, 0.0036f, 0.3093f, 5.05f, 0.285f, 2.05f, 0.06f, 0.165f, 4.9f, 6.f, 1.8f, 0.018f, 0.028f, 0.012f, 0.014f, 0.03f, 0.4f, 0.f, library_split2, library_split3, starts_split, starts_split3, 0.97f, 0.003f, 0.012f, 1.2f, 2.3f, 0.12f, 1.f, 0.f },
+        { 1821.3f, 1.7f, 0.1516f, 0.063f, 0.0020f, 0.3125f, 1.3f, 0.33f, 5.f, 0.06f, 0.08f, 3.5f, 7.0f, 3.0f, 0.009f, 0.014f, 0.006f, 0.007f, 0.02f, 0.8f, 0.f, library_split3, library_size, starts_split2, starts_size, 0.95f, 0.004f, 0.012f, 1.12f, 1.8f, 0.2f, 1.3f, 0.016f },
     };
 
     struct params_t
     {
         bool auto_click = true;
         float goal = 1878.f;        // score of a 60 second run
-        float spread = 4.f;         // points: how much the goal changes from one run to the next
-        int style = 0;              // 0: the one that goes with the goal, 1: classic, 2: glide, 3: careful
+        float spread = 7.f;         // points: how much the goal changes from one run to the next
+        int style = 0;              // 0: the one that goes with the goal, 1: classic, 2: glide, 3: careful, 4: steady
         float variety = 30.f;       // % : how many recorded flicks may be chosen for one target
         float shape = 100.f;        // % of variation added to every replayed flick
         float choice_noise = 100.f; // % of the doubt of the recorded player when he chooses the next target
@@ -64,14 +71,16 @@ namespace flick
         float click_area = 100.f;   // % of the radius where the click is allowed
         float misses = 100.f;       // % of the misses that go with the goal
         float press = 70.f;         // ms, median time the button is held
+        float micro = 100.f;        // % of the error of the first stop and of the small move that puts it right
+        float wait = 0.f;           // ms more on the target before the button than the recorded player
         float correction = 28.f;    // per second, how fast the crosshair is brought back in when it landed outside
         bool closing = false;       // the run is over: end this move and nothing else
         float cap = 0.f;            // score limit of the menu: the run is kept under it. 0 is none
         float size = recorded_radius; // degrees: radius of the target as seen in the recording. 0 uses the one read from the game
     };
 
-    // By score: classic under 1840, the 1880 player up to 1894 and glide from 1895 up.
-    inline const style_t& style_of( const params_t& p ) { return styles[ p.style == 1 ? 0 : p.style == 2 ? 1 : p.style == 3 ? 2 : p.goal >= 1895.f ? 1 : p.goal >= 1840.f ? 2 : 0 ]; }
+    // By score: classic under 1810, steady up to 1894 and glide from 1895 up.
+    inline const style_t& style_of( const params_t& p ) { return styles[ p.style == 1 ? 0 : p.style == 2 ? 1 : p.style == 3 ? 2 : p.style == 4 ? 3 : p.goal >= 1895.f ? 1 : p.goal >= 1810.f ? 3 : 0 ]; }
     // Time law of the recorded player (Fitts): seconds from the last kill to this one. The far ones take him longer than the law says.
     inline float law( const style_t& s, float D, float r ) { return s.base + s.slope * std::log( std::max( 0.f, D ) / ( 2.f * std::max( 0.05f, r ) ) + 1.f ) + s.far_away * std::max( 0.f, D - 28.f ); }
     // How much a target counts as part of the group he is in, by the distance of the flick.
@@ -339,7 +348,7 @@ namespace flick
             const float usual = 60.f / ( whole( std::max( 1.f, made + left( ) ) ) * S.shot ) * S.pace;
             // What a shot takes in this game and this computer at pace 1: it starts from the last run and is measured all the time.
             // Before any run has been measured, the moment he stays on the target before the button is counted in.
-            const float first_guess = learned_ ? 0.f : std::clamp( ( S.goal - goal ) / ( S.goal - 1790.f ), 0.f, 1.f ) * 0.040f;
+            const float first_guess = learned_ ? 0.f : S.wait * 2.0f + std::clamp( ( S.goal - goal ) / ( S.goal - 1790.f ), 0.f, 1.f ) * 0.040f;
             const float natural = ( 14.f * ( here_ + first_guess ) + spent_ ) / ( 14.f + asked_ );
             // Nobody shoots faster than the players of the recording, nor falls asleep. It is the time a shot really takes that counts:
             // where the game or the computer add some, the hand makes up for it.
@@ -400,7 +409,8 @@ namespace flick
             const float chance = std::clamp( ( S.misses + ( S.goal - goal ) * 0.002f ) * p.misses / 100.f, 0.f, 20.f );
             // Those that this computer adds without being asked, measured in the last runs, are planned less.
             const float mean = std::max( 0.f, chance / 100.f * goal / 9.6f - 0.8f * extra_ );
-            const int n = mean < 0.05f ? 0 : std::max( 0, static_cast< int >( std::lround( mean + 0.7f * std::sqrt( mean ) * g( ) ) ) );
+            // Nobody ends a run of this length without one.
+            const int n = mean < 0.05f ? 0 : std::max( p.misses >= 50.f && extra_ < 0.7f ? 1 : 0, static_cast< int >( std::lround( mean + 0.7f * std::sqrt( mean ) * g( ) ) ) );
             // Spread over the run, a little more often towards the end, when the hand is tired. Never two in a row.
             for ( int i = 0; i < n; i++ )
                 for ( int again = 0; again < 40; again++ )
@@ -512,6 +522,7 @@ namespace flick
             if ( planned_miss_ ) k *= 0.92f;
             // The long ones take the players their whole recorded time: what the pauses need is taken from the others.
             if ( !opening ) k *= 1.f + 0.03f * smooth01( ( D - 11.f ) / 9.f ) + 0.03f * smooth01( ( D - 26.f ) / 10.f );
+            if ( !opening ) k = std::max( k, S.quickest * 60.f / ( rec_->n - 1 ) );
             step_ = std::clamp( k, 0.5f, 2.6f ) / 60.f;
             bow_ = 0.008f * v * g( );
             rhythm_ = ( opening ? 0.f : S.calm ) + 0.02f * v * g( );
@@ -547,7 +558,7 @@ namespace flick
             {
                 const float u = uni_( rng_ );
                 const float a = dir + ( u < 0.55f ? 3.1415927f : u < 0.85f ? 0.f : u < 0.925f ? 1.5707963f : -1.5707963f ) + 0.45f * g( );
-                aim_ = v2{ std::cos( a ), std::sin( a ) } * ( r * ( 1.2f + 1.1f * uni_( rng_ ) ) );
+                aim_ = v2{ std::cos( a ), std::sin( a ) } * ( r * ( S.miss_near + ( S.miss_far - S.miss_near ) * uni_( rng_ ) ) );
             }
 
             // The hand leaves for the next one a few milliseconds before the button goes down.
@@ -591,6 +602,8 @@ namespace flick
                 const float sure = std::clamp( ( S.goal - aim_for( p ) ) / ( S.goal - 1790.f ), 0.f, 1.f ) * 0.040f;
                 if ( uni_( rng_ ) < 0.5f ) hold_ = std::min( 0.09, -2.0 * sure * std::log( std::max( 1e-4, static_cast< double >( uni_( rng_ ) ) ) ) );
             }
+            if ( !opening && !planned_miss_ ) hold_ += ( S.wait + std::clamp( p.wait, 0.f, 150.f ) / 1000.f ) * std::exp( 0.35f * g( ) );
+            micro_ = opening ? 1.f : std::clamp( S.micro * std::clamp( p.micro, 0.f, 300.f ) / 100.f, 0.f, 3.f );
             jump_ = { }; push_ = { };
             const v2 p0 = path( 0.5 * step_ ), p1 = path( 0.5 * step_ + 0.004 );
             jump_ = c - p0;
@@ -615,10 +628,13 @@ namespace flick
             const v2 p0 = P( i - 1 ), p1 = P( i ), p2 = P( i + 1 ), p3 = P( i + 2 );
             const float w2 = w * w, w3 = w2 * w;
             v2 s = ( p1 * 2.f + ( p2 - p0 ) * w + ( p0 * 2.f - p1 * 5.f + p2 * 4.f - p3 ) * w2 + ( p1 * 3.f - p0 - p2 * 3.f + p3 ) * w3 ) * 0.5f;
-            // The hand does not stop to click: the last half frame goes on as it was.
-            if ( tau > end_ ) s = s + ( P( n - 1 ) - P( n - 2 ) ) * static_cast< float >( std::min( 1.0, ( tau - end_ ) / step_ ) );
+            // The hand does not stop to click: the last half frame goes on as it was, or nearly comes to rest when he makes sure.
+            if ( tau > end_ ) s = s + ( P( n - 1 ) - P( n - 2 ) ) * ( static_cast< float >( std::min( 1.0, ( tau - end_ ) / step_ ) ) * ( hold_ > 0.0 ? 0.3f : 1.f ) );
             // The travel is stretched to this distance; the small corrections beside the target keep their own size.
             s = s * ( 1.f + ( D_ / rec_->D - 1.f ) * std::min( 1.f, len( s ) / rec_->D ) );
+            // The error of the first stop and the way it is put right, larger or smaller. Far from the target nothing changes, and the end is the same.
+            const v2 near_end = s - finish_;
+            s = finish_ + near_end * ( 1.f + ( micro_ - 1.f ) * std::exp( -( near_end.x * near_end.x + near_end.y * near_end.y ) / 2.25f ) );
             s = turn( s, cos_, sin_ );
             const float a = std::sin( 3.1415927f * u ), b = bow_ * D_ * a * a, l = std::max( 1e-3f, len( came_ ) );
             const v2 left{ -came_.y / l, came_.x / l };
@@ -657,7 +673,7 @@ namespace flick
         double missed_at_ = -10.0, last_ = -1.0, began_ = 0.0, t0_ = 0.0, end_ = 0.0, click_ = 0.0, shot_ = -10.0, step_ = 1.0 / 60.0, run_ = -1.0;
         float bow_ = 0.f, rhythm_ = 0.f, cos_ = 1.f, sin_ = 0.f, D_ = 1.f, video_ = 0.f;
         float edge_ = 0.86f, ceiling_ = 0.94f, luck_ = 0.f, wave_ = 0.f, swing_ = 0.03f, slant_mid_ = 0.f, slant_early_ = 0.f;
-        float lean_ = 0.f, arc_ = 0.f, spent_ = 0.f, asked_ = 0.f, lead_ = 0.f, here_ = 0.315f;
+        float micro_ = 1.f, lean_ = 0.f, arc_ = 0.f, spent_ = 0.f, asked_ = 0.f, lead_ = 0.f, here_ = 0.315f;
         float extra_ = 0.f, unplanned_ = 0.f;                    // misses per run that nobody planned, on this computer, and those of this run
         int added_ = 0;
         bool learned_ = false;

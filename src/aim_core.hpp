@@ -92,6 +92,10 @@ namespace aim
             flicker_.see( camera_, list_, now, late );
         }
 
+        // The camera and the targets of the last frame, in the angles of the flicking.
+        flick::v2 seen( ) const { return camera_; }
+        const std::vector< flick::target_t >& targets( ) const { return list_; }
+
         // Every millisecond. hold: seconds the fire button must be held now, 0 for no shot.
         void tick( const options_t& o, const sensitivity_t& s, int& x, int& y, float& hold, double now )
         {

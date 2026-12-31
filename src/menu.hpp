@@ -12,6 +12,7 @@ struct status_t
     bool from_game = false;
     std::uint64_t locked = 0;
     flick::report_t flicks;
+    stats::live_t live;
     int game_reset = 0;
     std::string steam_name;
     float size_read = 0.f, rate = 0.f, late = 0.f;
@@ -169,8 +170,8 @@ namespace menu
     inline bool flicking( flick::params_t& k )
     {
         bool c = ImGui::Checkbox( "auto click", &k.auto_click ); tip( "shoots when the replayed flick reaches the target, with the timing of the recording" );
-        static constexpr const char* styles[ ] = { "by score", "classic (1800)", "glide (1900)", "careful (1880)" };
-        c |= ImGui::Combo( "style", &k.style, styles, 4 ); tip( "how the recorded players aim. classic goes past the target, comes back and stops before the shot. glide stops just short of it, slides in and shoots while still moving: that is how 1900 is made. careful is a quick stroke that ends on the target, then the hand stays still on it 70 to 90 ms before the shot, with almost no pauses: the 1880 player. by score uses classic under 1840, careful up to 1894 and glide from 1895" );
+        static constexpr const char* styles[ ] = { "by score", "classic (1800)", "glide (1900)", "careful (1880)", "steady (1821)" };
+        c |= ImGui::Combo( "style", &k.style, styles, 5 ); tip( "how the recorded players aim. classic goes past the target, comes back and stops before the shot. glide stops just short of it, slides in and shoots while still moving: that is how 1900 is made. careful is a quick stroke that ends on the target, then the hand stays still on it 70 to 90 ms before the shot, with almost no pauses: the 1880 player. steady is the slowest hand: it stops a little short of the target, puts it right and then shoots. by score uses classic under 1810, steady up to 1894 and glide from 1895" );
         c |= slider( "target size", k.size, 0.f, 3.f, "%.2f deg", "radius of the target as seen on screen. it sets how long each flick takes. 0.43 is the one of 1 wall 6 targets small; 0 reads it from the game" );
         c |= slider( "variety", k.variety, 1.f, 100.f, "%.0f%%", "how many recorded flicks may be chosen for one target. low values repeat the closest ones more" );
         c |= slider( "shape variation", k.shape, 0.f, 200.f, "%.0f%%", "bends the path and rhythm of every flick a little, so no two are the same" );
@@ -181,6 +182,8 @@ namespace menu
         c |= slider( "pauses", k.pauses, 0.f, 300.f, "%.0f%%", "how often he stays on the dead target a moment before going on, as the players do in one flick of ten. 100% as in the videos of 1800 and 1900" );
         c |= slider( "click area", k.click_area, 5.f, 100.f, "%.0f%%", "share of the target radius where the click is allowed. 100% clicks where he did" );
         c |= slider( "misses", k.misses, 0.f, 300.f, "%.0f%%", "100% is a calm run: about 3 of 200 shots, from 1 to 6. more misses ask for more kills per second to reach the same goal, so the hand has to go faster. one is added or taken out when the pace alone cannot land on the goal. after a miss he goes on, and half of the times comes back at once" );
+        c |= slider( "micro adjust", k.micro, 0.f, 200.f, "%.0f%%", "size of the error of the first stop and of the small move that puts it right. 100% as the recorded player, more is less exact, 0 stops almost on the point of the click" );
+        c |= slider( "click wait", k.wait, 0.f, 80.f, "+%.0f ms", "more time on the target before the button than the recorded player. the rest of the flick has to go faster to reach the same goal, so with 1880 more than 15 ms begins to show" );
         c |= slider( "button hold", k.press, 0.f, 150.f, "%.0f ms", "median time the button stays pressed. it changes from click to click" );
         c |= slider( "correction", k.correction, 1.f, 60.f, "%.0f /s", "how fast the crosshair is brought back in when a flick lands outside" );
         return c;
@@ -204,9 +207,10 @@ namespace menu
 
         if ( ImGui::CollapsingHeader( "flicking", ImGuiTreeNodeFlags_DefaultOpen ) )
         {
-            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and makes up for the time this game and this computer add. it never makes more shots per second than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890. from 1840 to 1894 it plays as the 1880 player of the recordings: a quick stroke onto the target, the hand still on it a moment, then the button" );
+            r.changed |= slider( "score goal", o.flick.goal, 1000.f, 1950.f, "%.0f", "points of a 60 second run. the pace, the misses and the style follow it. the pace changes a little during the run to land on it, and makes up for the time this game and this computer add. it never makes more shots per second than the recorded 1900 runs. the scores there are go ten by ten: 1870, 1880, 1890. from 1810 to 1894 it plays as the 1821 player of the recordings, who shoots as often as a run of 1880 and only misses two more" );
             r.changed |= slider( "score spread", o.flick.spread, 0.f, 40.f, "%.0f", "how much the goal changes from one run to the next, so they do not all end the same. two of every three stay inside it" );
             r.changed |= slider( "score limit", s.limit, 0.f, 2000.f, s.limit < 1.f ? "off" : "%.0f", "the run goes for a score under this. if it still goes over, the flicking ends and the reset key of the game is pressed. 0 is off" );
+            r.changed |= ImGui::Checkbox( "stats limit", &s.stats.on ); tip( "measures the run while it is played, from the camera and the targets of the game. if one of the values under stats goes over its limit, the flicking ends and the reset key of the game is pressed, as with the score limit" );
             std::string preset = s.preset;
             if ( pick( "preset", preset, preset_names, preset_names, 2, "settings made for one scenario. changing a value below keeps them but shows custom" ) ) { apply_preset( s, preset ); r.changed = true; }
             const auto before = r.changed;
@@ -217,6 +221,40 @@ namespace menu
                 ImGui::TextDisabled( "run %d/%d (%.1f%%), %.0f per minute\npace %.0f%%, flick %.0f ms, video %.0f ms\n%.0f moves per second, delay %.0f ms", f.kills, f.shots, 100.f * f.kills / f.shots, f.score * 60.f / std::max( 1.f, f.seconds ), 100.f / std::max( 0.01f, f.tempo ), f.real * 1000.f, f.video * 1000.f, st.rate, st.late * 1000.f );
             else ImGui::TextDisabled( "no run yet" );
             if ( r.changed && !before ) s.preset = "custom";
+        }
+        if ( ImGui::CollapsingHeader( "stats", ImGuiTreeNodeFlags_DefaultOpen ) )
+        {
+            const auto& l = st.live; auto& m = s.stats;
+            const bool some = l.kills > 0, enough = l.flicks >= stats::monitor_t::enough;
+            const auto line = [ & ]( const char* name, const char* format, float value, bool ready, bool over )
+            {
+                char text[ 48 ];
+                std::snprintf( text, sizeof text, format, value );
+                ImGui::TextDisabled( "%s", name ); ImGui::SameLine( 160.f );
+                if ( !ready ) ImGui::TextDisabled( "-" );
+                else if ( over ) ImGui::TextColored( { 1.f, 0.45f, 0.4f, 1.f }, "%s", text );
+                else ImGui::TextUnformatted( text );
+            };
+            line( "kills per second, 5 s", "%.1f", l.best_rate, l.best_rate > 0.f, m.rate > 0.f && l.best_rate > m.rate + 0.01f );
+            line( "quickest kill", "%.0f ms", l.quickest, l.quickest > 0.f, m.quickest > 0.f && l.quickest < m.quickest );
+            line( "flick speed", "%.0f%%", l.speed, l.flicks > 0, enough && m.speed > 0.f && l.speed > m.speed );
+            line( "click wait", "%.0f ms", l.wait, l.flicks > 0, enough && m.wait > 0.f && l.wait < m.wait );
+            line( "exact stops", "%.0f%%", l.exact, l.flicks > 9, enough && m.exact > 0.f && l.exact > m.exact );
+            line( "accuracy", "%.1f%%", l.accuracy, some, l.seconds > 50.f && m.accuracy > 0.f && l.accuracy > m.accuracy );
+            if ( !l.stopped.empty( ) ) ImGui::TextWrapped( "last stop: %s", l.stopped.c_str( ) );
+            if ( ImGui::TreeNode( "limits" ) )
+            {
+                ImGui::BeginDisabled( !m.on );
+                r.changed |= slider( "max kills/s", m.rate, 0.f, 6.f, m.rate <= 0.f ? "off" : "%.1f", "the most kills per second in any 5 seconds. the recorded 1821 run reaches 3.4 and a run of 1880 needs 3.6 now and then. 0 is off" );
+                r.changed |= slider( "min kill time", m.quickest, 0.f, 300.f, m.quickest <= 0.f ? "off" : "%.0f ms", "the least from one kill to the next. the recorded player never goes under 200 ms. 0 is off" );
+                r.changed |= slider( "max flick speed", m.speed, 0.f, 200.f, m.speed <= 0.f ? "off" : "%.0f%%", "mean peak speed of the flicks against the recorded player for the same distances, from 50 flicks on. 0 is off" );
+                r.changed |= slider( "min click wait", m.wait, 0.f, 250.f, m.wait <= 0.f ? "off" : "%.0f ms", "mean time beside the target with the hand almost still before the kill, from 50 flicks on. 0 is off" );
+                r.changed |= slider( "max exact stops", m.exact, 0.f, 100.f, m.exact <= 0.f ? "off" : "%.0f%%", "how many long flicks end inside the target at the first try, without a correction. the recorded player does it 3 of every 10 times. 0 is off" );
+                r.changed |= slider( "max accuracy", m.accuracy, 0.f, 100.f, m.accuracy <= 0.f ? "off" : "%.1f%%", "from 50 seconds on. 99.7 stops only a run without a miss. 0 is off" );
+                if ( ImGui::Button( "default limits" ) ) { const bool on = m.on; m = stats::limits_t{ }; m.on = on; r.changed = true; }
+                ImGui::EndDisabled( );
+                ImGui::TreePop( );
+            }
         }
         if ( ImGui::CollapsingHeader( "name" ) )
         {
