@@ -13,3 +13,5 @@ tools/sim/mon
 kvk_aim.ini
 kvk_aim_log.csv
 kvk_aim_runs.csv
+
+/src/engine.build.tar.xz

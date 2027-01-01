@@ -130,7 +130,15 @@ function vary(k, land) {
 
 function corner(e, o) {
     const extra = Number.isFinite(o.turn) ? clamp(wrap(o.turn - e.turn), -0.7, 0.7) / 2 : 0;
-    const a = wrap(o.ang - e.ain) + extra, k = clamp(o.r1 / e.r1, 0.6, 1.6);
+    const a = wrap(o.ang - e.ain) + extra;
+    let k = clamp(o.r1 / e.r1, 0.6, 1.6);
+    if (o.micro > 0) {
+        // Scale the recorded residual about the endpoint, never the endpoint itself.
+        // Radius in CSS pixels keeps the transition independent of browser zoom.
+        const px = o.dpr || 1, weight = smooth01((o.r1 / px - 7) / 12);
+        const cap = Math.max(0.6, 0.90 * px);
+        k -= clamp(o.micro, 0, 1) * weight * Math.max(0, k - cap);
+    }
     return [k * Math.cos(a), k * Math.sin(a)];
 }
 function goal(e, o, z) {
@@ -264,16 +272,20 @@ function player(o, link, variety, recent) {
     }
     return arrange(p, o, variety, recent);
 }
-function arrange(p, o, variety, recent) {
+function arrange(p, o, variety, recent, elapsed = 0) {
     const D = Math.max(1, Math.hypot(o.tx, o.ty)), next = o.next;
     let turn, Dnext;
     if (next) { const nx = next[0] - o.tx, ny = next[1] - o.ty; Dnext = Math.max(8, Math.hypot(nx, ny)); turn = wrap(Math.atan2(ny, nx) - o.ang); }
-    const guess = o.guess = o.radiusAt ? o.radiusAt(law(D, o.r, o.ang) * 100 / Math.max(20, o.speed)) : o.r;
-    const rnext = next && next[2] > 0 ? Math.max(3, next[2] + (next[3] || 0) * law(D, o.r, o.ang) * 100 / Math.max(20, o.speed)) : 0;
+    // A replan receives live radius estimates. Only the remaining time is ahead.
+    const remaining = t => Math.max(0, t - elapsed);
+    const radius = t => o.radiusAt ? o.radiusAt(remaining(t)) : o.r;
+    const estimate = law(D, o.r, o.ang) * 100 / Math.max(20, o.speed);
+    const guess = o.guess = radius(estimate);
+    const rnext = next && next[2] > 0 ? Math.max(3, next[2] + (next[3] || 0) * remaining(estimate)) : 0;
     const pick = arriving({ D, r: guess, ang: o.ang, turn, Dnext, rnext }, p.A, variety, recent);
     p.B = pick.entry; p.pick = pick; p.turn = turn; p.ahead = Dnext;
     timing(p, o);
-    o.r1 = Math.max(1, o.radiusAt ? o.radiusAt(p.T) : o.r); o.turn = turn;
+    o.r1 = Math.max(1, radius(p.T)); o.turn = turn;
     p.corner = corner(p.B, o);
     p.o = o;
     build(p, o);
@@ -281,6 +293,10 @@ function arrange(p, o, variety, recent) {
     if (p.T < need) {
         o.least = need;
         timing(p, o);
+        if (o.micro !== undefined) {
+            o.r1 = Math.max(1, radius(p.T));
+            p.corner = corner(p.B, o);
+        }
         build(p, o);
     }
     return p;
@@ -291,13 +307,25 @@ function travelled(p) {
     return s;
 }
 function replan(p, next, variety, recent, tau) {
+    const exact = p.o.micro !== undefined, h = 0.00001;
     const was = at(p, tau, false);
+    const before = exact ? at(p, tau + h, false) : null;
     p.fixed = true;
     p.o.next = next;
     p.shift = null;
-    arrange(p, p.o, variety, recent);
+    // Leave enough time to remove the positional offset before the endpoint.
+    if (exact) p.o.least = Math.max(p.o.least || 0, tau + 0.04);
+    arrange(p, p.o, variety, recent, exact ? tau : 0);
     const now = at(p, tau, false);
-    p.shift = { x: was[0] - now[0], y: was[1] - now[1], from: tau, to: tau < p.tj - CROSS ? Math.max(tau + 0.02, Math.min(p.T, p.tj + 0.03)) : tau + 0.07 };
+    const shift = { x: was[0] - now[0], y: was[1] - now[1], from: tau, to: tau < p.tj - CROSS ? Math.max(tau + 0.02, Math.min(p.T, p.tj + 0.03)) : tau + 0.07 };
+    if (exact) {
+        const after = at(p, tau + h, false);
+        // Match the old tangent too, even on a second replan during the blend.
+        shift.vx = ((before[0] - was[0]) - (after[0] - now[0])) / h;
+        shift.vy = ((before[1] - was[1]) - (after[1] - now[1])) / h;
+        shift.to = Math.min(p.T, shift.to);
+    }
+    p.shift = shift;
     return p;
 }
 function canReplan(p, tau) {
@@ -318,7 +346,12 @@ function sample(xs, ys, n, f) {
 function at(p, tau, clicked) {
     const q = path(p, tau, clicked), s = p.shift;
     if (!s || tau >= s.to) return q;
-    const k = 1 - smoother01((tau - s.from) / (s.to - s.from));
+    const dt = tau - s.from, u = clamp(dt / (s.to - s.from), 0, 1), k = 1 - smoother01(u);
+    if (s.vx !== undefined) {
+        // Unit derivative at the splice, zero displacement and slope at the end.
+        const blend = Math.max(0, dt) * (1 - u) ** 3 * (1 + 3 * u);
+        return [q[0] + s.x * k + s.vx * blend, q[1] + s.y * k + s.vy * blend];
+    }
     return [q[0] + s.x * k, q[1] + s.y * k];
 }
 function path(p, tau, clicked) {

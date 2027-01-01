@@ -10,6 +10,7 @@
 | 2.9 | Estilo "careful" (VOD de 1880), video reparado. Clics que ya no se quedan fuera del borde. Cuenta los misses que añade el PC |
 | 3.0 | Estilo "steady" (VOD de 1821) para 1810-1894. Más lento, primera parada menos exacta. `stats limit`, `micro adjust`, `click wait`, `kvk_aim_runs.csv` |
 | 3.1 | Biblioteca rehecha: los cinco jugadores igual, de kill a kill y sin el ruido de la medida. Ley de tiempo con dirección vertical. Mano limitada a +4,5 %. Lo aprendido del PC se guarda. `stats limit` por score goal, con margen y errores. `auto replay`. Tecla `T` en toggle |
+| 3.2 | Browser, Exact Aiming grabado. Control de amplitud del microajuste, continuidad de velocidad al cambiar el siguiente blanco y radio recalculado al alargar un movimiento. El build actualiza los scripts del navegador. [Medición y pruebas](EXACT-AIMING.md) |
 
 ## Runs reales medidas en 1w6ts
 - 2.8: 1861,28 · 1870,82

@@ -1,5 +1,9 @@
 Hydrogen: one program for browser aim trainers and KovaaK's.
 
+Browser packaging requires Python 3.9+ with lzma. Run python pack_engine.py
+in src before compiling resources. build.sh runs this step automatically.
+For a Visual Studio pre-build event in src use py -3 "$(ProjectDir)pack_engine.py".
+
 Visual Studio 2022: new empty C++ project, x64, C++20, Subsystem Windows.
 Add main.cpp, app.rc, every .cpp inside imgui (imgui, imgui_draw, imgui_tables, imgui_widgets, imgui_impl_win32, imgui_impl_dx11) and every .c inside xz.
 Link: d3d11.lib d3dcompiler.lib dwmapi.lib winmm.lib advapi32.lib shell32.lib comdlg32.lib
@@ -9,8 +13,8 @@ KovaaK's part: flick_core.hpp (engine) and flick_library.hpp (826 flicks and the
 On Linux: build.sh does all of the MinGW part below.
 
 Browser part: browser_run.hpp (window), browser_menu.hpp (menu), browser_engine.hpp (unpacks the engine and talks with it), browser_helpers.hpp (circle, markers and mouse).
-The engine is engine.tar.xz, carried inside the exe as a resource. Its own programs are in engine\app: host.js (settings and configs) and tracker.js (browser).
-To change them, make the tar again and build. It holds:
+The exe embeds engine.build.tar.xz, rebuilt from engine.tar.xz and current sources. Its own programs are in engine\app: host.js (settings and configs) and tracker.js (browser).
+Only replace the base archive engine.tar.xz to update the runtime. It holds:
   node.exe                      npm package node-win-x64 22.24.0
   app\                          the folder engine\app
   node_modules\playwright-core  npm package playwright-core 1.66.1, without lib\vite and types

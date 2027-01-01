@@ -3,7 +3,7 @@
 const DEFAULTS = {
     fmReaction: 33, fmBase: 116, fmPerPx: 4.8, fmPeak: 40, fmGain: 97.7, fmScatterBase: 8.3, fmAlong: 1.8, fmSide: 0.1, fmGap: 46, fmCorrBase: 34, fmCorrScatter: 20, fmCorrDepth: 35, fmAccept: 69,
     fmClickDelay: 66, fmClickFast: 65, fmClickRadius: 96, fmMisses: 0, fmMissChance: 0, fmRetryWait: 350,
-    fmCurve: 5, fmCarry: 100, fmDrift: 200, fmVariety: 40, fmReplaySpeed: 100, fmSoft: 100, fmStartPace: 100,
+    fmCurve: 5, fmCarry: 100, fmDrift: 200, fmVariety: 40, fmMicroControl: 100, fmReplaySpeed: 100, fmSoft: 100, fmStartPace: 100,
     fmSizeTrend: 100, fmDriftSize: 8, fmMissShrink: 60,
     fmInitial: true, fmStartIdle: 500, fmStartReaction: 150, fmStartGain: 108,
     fmTremor: 0, fmClickDeep: 80, fmMaxAccel: 250000,
@@ -608,6 +608,11 @@ function startReplay(ms, f, old, snap, dx, dy, radius, cfg, sec, first) {
     const o = { tx, ty, r: radius, speed, least, top, gone: from ? ms.flickPath || 0 : 0, since: from ? sec - from.t : 0.035, vx, vy, skip: lost, fromRest: !!first, uniform: !!cfg.fmUniform, soft: param(cfg, 'fmSoft') / 100 * scoreSoft(cfg), wide: WIDE, next,
         radiusAt: h => (known ? Math.min(rPred(f, h), Math.max(1.03 * radius, 1.02 * (ms.flickLargest || 1e9))) : radius), end: first ? null : missPoint(f, tx, ty, radius),
         form: Replay.vary(param(cfg, 'fmShape') / 100, param(cfg, 'fmSpread') / 100 * (f.form ? f.form.spread : 1)) };
+    // The tracking modes share this replay code for their opening flick.
+    if (cfg.smoothMode === 'flicking' && cfg.fmScenario === 'exactAiming' && cfg.fmSource === 'recorded') {
+        o.micro = param(cfg, 'fmMicroControl') / 100;
+        o.dpr = snap.dpr || 1;
+    }
     f.player = Replay.player(o, linkFor(ms, f, sec, tx, ty, next), param(cfg, 'fmVariety'), recent);
     f.nextId = next ? snap.next.id : null;
     f.leastAt = o.least > 0 ? sec + o.least : 0;
