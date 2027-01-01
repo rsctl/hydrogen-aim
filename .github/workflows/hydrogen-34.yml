@@ -1,0 +1,52 @@
+name: Hydrogen 3.4 Windows x64
+on:
+  push:
+    branches: ['build/hydrogen-3.4-96bd11b']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 96bd11bbade0b6f5cf57fde85b125014f35dc1b4
+      - name: Check the Browser engine
+        run: |
+          node --test tools/browser/exact.test.js
+          python3 tools/browser/test_pack.py
+      - name: Install the x64 cross compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix
+      - name: Build Hydrogen.exe
+        run: bash src/build.sh "$PWD/Hydrogen.exe"
+      - name: Verify PE architecture and embedded scripts
+        run: |
+          file Hydrogen.exe
+          python3 - <<'PY'
+          from pathlib import Path
+          import tarfile, struct
+          exe = Path('Hydrogen.exe').read_bytes()
+          pe = struct.unpack_from('<I', exe, 60)[0]
+          assert exe[pe:pe+6] == b'PE\0\0\x64\x86'
+          assert '3.4'.encode('utf-16le') in exe
+          engine = Path('src/engine.build.tar.xz')
+          assert engine.read_bytes() in exe
+          with tarfile.open(engine,'r:xz') as tar:
+              for p in sorted(Path('src/engine/app').glob('*.js')):
+                  assert tar.extractfile('app/' + p.name).read() == p.read_bytes()
+                  print('Verified', p.name)
+          PY
+          sha256sum Hydrogen.exe | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Hydrogen-3.4-Windows-x64
+          path: |
+            Hydrogen.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 1
