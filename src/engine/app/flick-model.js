@@ -3,7 +3,7 @@
 const DEFAULTS = {
     fmReaction: 33, fmBase: 116, fmPerPx: 4.8, fmPeak: 40, fmGain: 97.7, fmScatterBase: 8.3, fmAlong: 1.8, fmSide: 0.1, fmGap: 46, fmCorrBase: 34, fmCorrScatter: 20, fmCorrDepth: 35, fmAccept: 69,
     fmClickDelay: 66, fmClickFast: 65, fmClickRadius: 96, fmMisses: 0, fmMissChance: 0, fmRetryWait: 350,
-    fmCurve: 5, fmCarry: 100, fmDrift: 200, fmVariety: 40, fmMicroControl: 100, fmReplaySpeed: 100, fmSoft: 100, fmStartPace: 100,
+    fmCurve: 5, fmCarry: 100, fmDrift: 200, fmVariety: 40, fmMicroControl: 100, fmPathControl: 100, fmBrakeControl: 100, fmReplaySpeed: 100, fmSoft: 100, fmStartPace: 100,
     fmSizeTrend: 100, fmDriftSize: 8, fmMissShrink: 60,
     fmInitial: true, fmStartIdle: 500, fmStartReaction: 150, fmStartGain: 108,
     fmTremor: 0, fmClickDeep: 80, fmMaxAccel: 250000,
@@ -611,6 +611,10 @@ function startReplay(ms, f, old, snap, dx, dy, radius, cfg, sec, first) {
     // The tracking modes share this replay code for their opening flick.
     if (cfg.smoothMode === 'flicking' && cfg.fmScenario === 'exactAiming' && cfg.fmSource === 'recorded') {
         o.micro = param(cfg, 'fmMicroControl') / 100;
+        if (!first && !f.missKind) {
+            o.pathControl = param(cfg, 'fmPathControl') / 100;
+            o.brakeControl = param(cfg, 'fmBrakeControl') / 100;
+        }
         o.dpr = snap.dpr || 1;
     }
     f.player = Replay.player(o, linkFor(ms, f, sec, tx, ty, next), param(cfg, 'fmVariety'), recent);
@@ -620,6 +624,7 @@ function startReplay(ms, f, old, snap, dx, dy, radius, cfg, sec, first) {
     f.phase = 'replay';
     f.t0 = sec;
     f.rdone = [0, 0];
+    f.replayTime = 0;
     f.cvx = f.cvy = 0;
 }
 function recordPick(ms, f) {
@@ -699,7 +704,15 @@ function move(ms, snap, t, dt, dx, dy, cfg) {
             const next = nextFrom(snap, f);
             if (next) { f.player = Replay.replan(f.player, next, param(cfg, 'fmVariety'), ms.flickRecent, tau); f.nextId = snap.next.id; ms.flickRecent.pop(); recordPick(ms, f); }
         }
-        const p = Replay.at(f.player, tau, !!(f.click && f.click.done));
+        const clicked = !!(f.click && f.click.done);
+        if (!clicked && !f.missKind && f.player.brake != null && f.replayTime >= f.player.brake) {
+            // The observation belongs to the last applied step. The current
+            // target translation is added to the outgoing step below.
+            const predicted = rPred(f, Math.max(0, f.player.T - tau));
+            Replay.settle(f.player, f.replayTime, dx - mx, dy - my, radius, predicted);
+        }
+        f.replayTime = tau;
+        const p = Replay.at(f.player, tau, clicked);
         let sx = p[0] - f.rdone[0] + mx, sy = p[1] - f.rdone[1] + my;
         if (f.lagX || f.lagY) {
             const u = Math.min(1, tau / Math.max(0.05, 0.6 * f.player.limit)), du = u - (f.lagU || 0);

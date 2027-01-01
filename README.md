@@ -5,7 +5,7 @@ Programa de Windows (un solo `.exe`) que juega solo en aim trainers, moviendo el
 - **Browser**: entrenadores web, sobre todo aim400kg.com (Exact Aiming, Tracking Medium, Strafe Tracking).
 - **KovaaK's**: "AI flicking" para el escenario *1wall 6targets small* (1w6ts).
 
-Versión actual: **3.2**. Repositorio privado.
+Versión actual: **3.3**. Repositorio privado.
 
 | Si quieres… | Lee |
 |---|---|
@@ -20,6 +20,8 @@ Versión actual: **3.2**. Repositorio privado.
 
 En Browser, elige **AI flicking**, **Exact Aiming** y el movimiento grabado. En **Aiming → Movement**, `Micro-adjustment control` empieza en 100 %. Bájalo para conservar más amplitud en las correcciones de los blancos grandes. El 0 % recupera la escala anterior. Los cambios de dirección siguen enlazándose de forma continua.
 
+En la 3.3, `Path control` ajusta la curvatura y `Adaptive braking` reduce el recorrido sobrante según el margen al frenar. Ambos empiezan al 100 %. Con ambos al 0 % y el resto de los controles iguales se recupera el recorrido de la 3.2. Usa práctica libre sin enviar resultados al ranking. Consulta las [mediciones de la 3.3](docs/EXACT-AIMING-33.md).
+
 Para probar sin abrir el navegador, ejecuta `node --test tools/browser/exact.test.js` y `python3 tools/browser/test_pack.py`. Las mediciones están en [Exact Aiming](docs/EXACT-AIMING.md).
 
 ## Compilar
@@ -33,4 +35,4 @@ En Linux instala MinGW y Python 3.9+ y ejecuta `src/build.sh`. En Visual Studio 
 - `tools/sim/`: simulador del escenario, para saber qué score sale sin abrir el juego.
 - `tools/wine/`: un juego falso para probar el `.exe` en Linux.
 
-Cada versión de la 2.5 a la 3.2 es un commit. Para revisar los cambios de la 3.2 usa `git diff 086bafc HEAD -- src`.
+Para revisar la 3.3 desde la 3.2, usa `git diff b79a8f6 HEAD -- src`.

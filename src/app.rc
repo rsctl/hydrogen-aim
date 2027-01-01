@@ -2,8 +2,8 @@
 1 24 "app.manifest"
 BROWSER_ENGINE RCDATA "engine.build.tar.xz"
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 3,2,0,0
-PRODUCTVERSION 3,2,0,0
+FILEVERSION 3,3,0,0
+PRODUCTVERSION 3,3,0,0
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -13,8 +13,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Hydrogen: aim assist for browser aim trainers and KovaaK's"
       VALUE "ProductName", "Hydrogen"
-      VALUE "FileVersion", "3.2"
-      VALUE "ProductVersion", "3.2"
+      VALUE "FileVersion", "3.3"
+      VALUE "ProductVersion", "3.3"
       VALUE "OriginalFilename", "Hydrogen.exe"
     END
   END

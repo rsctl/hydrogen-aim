@@ -2,6 +2,7 @@
 
 const LIB = require('./flick-library.js');
 const RATE = 120;
+const { prepare, settle } = require('./flick-response.js');
 const GRID = 240;
 const TIME = [0.2819, 0.0617, 0.783, 0.0013, 0.0051, -0.0046];
 const MOVE = [0.1479, 0.0227, 0.0556, -0.0041, 0.003, -0.0105];
@@ -258,6 +259,7 @@ function build(p, o) {
     }
     p.xs = xs; p.ys = ys; p.last = Math.floor(p.T * GRID); p.stay = stay; p.on = on;
     p.click = p.T; p.limit = p.T + TAIL;
+    prepare(p, o, GRID, arrive);
     return p;
 }
 function phaseAfter(p, t) { return LEAVE * -Math.expm1(-t / (LEAVE * p.rc)); }
@@ -366,4 +368,4 @@ function linkOf(p, tau) {
     return t <= 0 ? { entry: p.B, z: p.corner, rate: p.rc, phase: t / p.rc } : { entry: p.B, z: p.corner, rate: p.rc * Math.exp(Math.min(1.2, t / (LEAVE * p.rc))), phase: phaseAfter(p, t) };
 }
 
-module.exports = { LIB, player, replan, canReplan, canSwap, at, linkOf, law, moveTime, vary };
+module.exports = { LIB, settle, player, replan, canReplan, canSwap, at, linkOf, law, moveTime, vary };
