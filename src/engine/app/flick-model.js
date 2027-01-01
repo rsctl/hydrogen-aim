@@ -3,13 +3,14 @@
 const DEFAULTS = {
     fmReaction: 33, fmBase: 116, fmPerPx: 4.8, fmPeak: 40, fmGain: 97.7, fmScatterBase: 8.3, fmAlong: 1.8, fmSide: 0.1, fmGap: 46, fmCorrBase: 34, fmCorrScatter: 20, fmCorrDepth: 35, fmAccept: 69,
     fmClickDelay: 66, fmClickFast: 65, fmClickRadius: 96, fmMisses: 0, fmMissChance: 0, fmRetryWait: 350,
-    fmCurve: 5, fmCarry: 100, fmDrift: 200, fmVariety: 40, fmMicroControl: 100, fmPathControl: 100, fmBrakeControl: 100, fmReplaySpeed: 100, fmSoft: 100, fmStartPace: 100,
+    fmCurve: 5, fmCarry: 100, fmDrift: 200, fmVariety: 40, fmMicroControl: 100, fmPathControl: 100, fmBrakeControl: 100, fmCadence: 100, fmDecisions: 100, fmReplaySpeed: 100, fmSoft: 100, fmStartPace: 100,
     fmSizeTrend: 100, fmDriftSize: 8, fmMissShrink: 60,
     fmInitial: true, fmStartIdle: 500, fmStartReaction: 150, fmStartGain: 108,
     fmTremor: 0, fmClickDeep: 80, fmMaxAccel: 250000,
     fmChoiceNoise: 165, fmMissLeave: 75, fmChangeMind: 1.2, fmClickLead: 0, fmDwell: 100, fmSettle: 100, fmCentre: 25, fmMaxSpeed: 2700, fmShape: 100, fmSpread: 20, fmStill: 0, fmLaunch: 24, fmHover: 80, fmScoreTarget: 0, fmScoreSpread: 300, fmScoreForce: 100, fmForm: 100
 };
 
+const Context = require('./flick-context.js');
 const Replay = require('./flick-replay.js');
 
 function param(cfg, key) {
@@ -165,8 +166,15 @@ function hover(cfg, least) {
     const top = (cfg ? param(cfg, 'fmHover') : DEFAULTS.fmHover) / 1000;
     return Math.min(top, least) + Math.max(0, top - least) * Math.random();
 }
+function leaveChance(f, cfg) {
+    const user = param(cfg, 'fmMissLeave');
+    if (!f.decisions || !f.hasNext) return f.decisions ? user * (1 - f.decisions) : user;
+    const shrink = Math.max(0, Math.min(1, -0.3 * f.rate / f.r));
+    const alternative = f.rival ? f.rival.weight : 0;
+    return user * (1 - f.decisions * (1 - Math.min(1, 0.76 + 0.24 * alternative + 0.24 * shrink)));
+}
 function planLeave(f, cfg, sec, wait, why) {
-    if (!(Math.random() * 100 < param(cfg, 'fmMissLeave'))) return false;
+    if (!(Math.random() * 100 < leaveChance(f, cfg))) return false;
     f.leaveAt = sec + wait;
     f.leaveWhy = why;
     return true;
@@ -181,12 +189,26 @@ function failed(ms, c, sec) {
     if (c.counted && ms.flickPace) count(ms.flickPace, -c.counted - 50, sec);
     c.counted = 0;
 }
+function reconsider(ms, f, sec) {
+    if (!f.decisions) return false;
+    const review = Context.review(f, sec, ms.lastReview ?? -Infinity, f.decisions);
+    if (!review) return false;
+    ms.lastReview = sec;
+    ms.flickLink = null;
+    f.review = review; f.reviewed = true; f.hesitate = false;
+    f.phase = 'review'; f.player = null; f.missKind = null;
+    f.cvx = f.cvy = 0;
+    f.click.due = 0;
+    return true;
+}
+
 function verify(f, cfg, sec, ms) {
     const c = f.click;
     if (!c || !c.done || f.leaveAt) return;
     if (!c.leaveTried && !c.missLeave && sec - c.clickAt >= Math.min(0.12, param(cfg, 'fmRetryWait') / 1000)) {
         c.leaveTried = true;
         failed(ms, c, sec);
+        if (reconsider(ms, f, sec)) return;
         if (planLeave(f, cfg, sec, 0, 'the click did not hit: leaving it for another target, coming back to it later')) return;
     }
     const known = !!c.retryAt;
@@ -270,7 +292,7 @@ function chancesLeft(t) {
     const u = Math.min(GAME_SECONDS - 1e-6, Math.max(0, t)), i = Math.floor(u);
     return missLeft[i] + (missLeft[i + 1] - missLeft[i]) * (u - i);
 }
-function missOfGame(ms, cfg, form, sec, r) {
+function missOfGame(ms, cfg, form, sec, r, f) {
     const mean = param(cfg, 'fmMisses');
     if (!(mean > 0)) return false;
     const inGame = Number.isFinite(ms.flickGame), t = inGame ? sec - ms.flickGame : GAME_SECONDS / 2;
@@ -282,7 +304,13 @@ function missOfGame(ms, cfg, form, sec, r) {
     const pace = ms.flickPace, lead = pace && Number.isFinite(pace.lead) ? Math.min(1.7, Math.max(0.4, 1 + 0.45 * pace.lead)) : 1;
     const recent = q.at.length && sec - q.at[q.at.length - 1] < 1.6 ? 0.5 : 1;
     const odds = inGame && t < GAME_SECONDS ? Math.max(0, q.plan - q.got) * missWeight(t) * 1.45 / Math.max(3, chancesLeft(t)) : mean / GAME_FLICKS;
-    if (Math.random() >= Math.min(0.2, odds * size * lead * recent)) return false;
+    let chance = odds * size * lead;
+    if (f.decisions) {
+        // Do not force a burst of errors to spend a remaining budget at the end.
+        const contextual = q.got >= q.plan ? 0 : q.plan / GAME_FLICKS * size * f.context.risk;
+        chance += f.decisions * (contextual - chance);
+    }
+    if (Math.random() >= Math.min(0.2, chance * recent)) return false;
     q.got++; q.at.push(sec);
     return true;
 }
@@ -404,7 +432,9 @@ function clicked(ms, sec) {
     if (Number.isFinite(f.curX)) ms.flickFrom = { x: f.curX, y: f.curY, t: sec };
     if (c.miss && f.cfg) {
         c.leaveTried = true;
-        if (Math.random() * 100 < param(f.cfg, 'fmMissLeave')) {
+        if (reconsider(ms, f, sec)) {
+            f.reason = 'edge miss with a nearby alternative in the direction of motion';
+        } else if (Math.random() * 100 < leaveChance(f, f.cfg)) {
             if (landed(f, sec)) out.leave = true;
             else { c.missLeave = true; f.leaveAt = sec; f.leaveWhy = 'the click failed: leaving it for another target, coming back to it later'; }
         } else c.retryAt = sec + 0.12 + 0.1 * Math.random();
@@ -448,7 +478,7 @@ function plan(f, cfg, dx, dy, radius, primary, t, gain) {
     f.start = t;
     f.gentle = !primary && cfg.fmSource !== 'model';
     f.dur0 = f.gentle ? correctionTime(cfg, d) : Math.max(0.02, ((primary ? param(cfg, 'fmBase') : param(cfg, 'fmCorrBase')) + param(cfg, 'fmPerPx') * d / 100) / 1000);
-    f.dur = f.dur0;
+    f.dur = retry && f.reviewed ? Math.max(f.dur0, 1.9 * d / (2400 * f.px)) : f.dur0;
     const glide = f.gentle ? 0 : END_SLOPE * CARRY_TAU / f.dur * param(cfg, 'fmCarry') / 100;
     f.vx /= 1 + glide; f.vy /= 1 + glide; f.bx /= 1 + glide; f.by /= 1 + glide;
     f.phase = primary ? 'primary' : 'correct';
@@ -531,7 +561,7 @@ function step(ms, snap, t, dt, dx, dy, cfg) {
             f.vRef = { x: f.lvx, y: f.lvy, t: sec };
         }
     }
-    if (f && cfg.fmAutoClick) {
+    if (f && cfg.fmAutoClick && !f.review) {
         f.cfg = cfg;
         f.dpr = snap.dpr || 1;
         f.curX = snap.x * f.dpr - dx; f.curY = snap.y * f.dpr - dy;
@@ -539,6 +569,17 @@ function step(ms, snap, t, dt, dx, dy, cfg) {
         const off = centred(snap);
         const ex = dx - (out ? out[0] : 0) + off[0], ey = dy - (out ? out[1] : 0) + off[1];
         const dist = Math.hypot(ex, ey);
+        if (f.decisions) {
+            f.residual = { x: ex / f.px, y: ey / f.px, at: t / 1000 };
+            if (Number.isFinite(f.decisionDraw) && dist <= 1.3 * Math.max(3, radius)) {
+                const tie = f.rival && t / 1000 - f.rival.since >= 0.033 ? f.rival.weight : 0;
+                const odds = param(cfg, 'fmChangeMind') * f.warm * (1 + f.decisions * (2 * tie - 1));
+                f.hesitate = f.decisionDraw < odds;
+                f.choiceId = f.rival && f.rival.id;
+                f.decisionDraw = null;
+            }
+            if (f.hesitate && f.choiceId != null && (!f.rival || f.rival.id !== f.choiceId)) f.hesitate = false;
+        }
         const speed = out ? Math.hypot(out[0], out[1]) / Math.max(dt, 0.0005) : 0;
         const closing = f.lastDist !== undefined && dist < f.lastDist;
         if (f.lastDist !== undefined) { const inst = (dist - f.lastDist) / Math.max(dt, 0.0005); f.distRate = f.distRate === undefined ? inst : f.distRate + (inst - f.distRate) * 0.3; }
@@ -609,11 +650,16 @@ function startReplay(ms, f, old, snap, dx, dy, radius, cfg, sec, first) {
         radiusAt: h => (known ? Math.min(rPred(f, h), Math.max(1.03 * radius, 1.02 * (ms.flickLargest || 1e9))) : radius), end: first ? null : missPoint(f, tx, ty, radius),
         form: Replay.vary(param(cfg, 'fmShape') / 100, param(cfg, 'fmSpread') / 100 * (f.form ? f.form.spread : 1)) };
     // The tracking modes share this replay code for their opening flick.
-    if (cfg.smoothMode === 'flicking' && cfg.fmScenario === 'exactAiming' && cfg.fmSource === 'recorded') {
+    if (Context.enabled(cfg)) {
         o.micro = param(cfg, 'fmMicroControl') / 100;
         if (!first && !f.missKind) {
             o.pathControl = param(cfg, 'fmPathControl') / 100;
+            if (f.decisions && f.rival) o.competition = f.decisions * f.rival.weight;
             o.brakeControl = param(cfg, 'fmBrakeControl') / 100;
+            if (cfg.fmByScore !== false) {
+                const load = Context.cadence(param(cfg, 'fmScoreTarget'), param(cfg, 'fmMisses'), param(cfg, 'fmCadence') / 100);
+                Context.pace(o, load, f.context, ms.flickAgain);
+            }
         }
         o.dpr = snap.dpr || 1;
     }
@@ -675,14 +721,25 @@ function move(ms, snap, t, dt, dx, dy, cfg) {
         f.cvx = !initial && old && Number.isFinite(old.lvx) ? old.lvx * k : 0;
         f.cvy = !initial && old && Number.isFinite(old.lvy) ? old.lvy * k : 0;
         trackSize(f, snap, cfg, sec);
-        if (initial) { ms.flickGame = sec; ms.flickAgain = false; ms.flickPace = null; ms.flickForm = gameForm(cfg); setPace(ms, cfg, sec); }
+        if (initial) { ms.lastReview = -Infinity; ms.flickGame = sec; ms.flickAgain = false; ms.flickPace = null; ms.flickForm = gameForm(cfg); setPace(ms, cfg, sec); }
         f.form = ms.flickForm || EVEN_FORM;
         f.px = snap.dpr || 1;
         f.warm = warm(ms, sec);
+        if (!initial && Context.enabled(cfg)) {
+            f.decisions = param(cfg, 'fmDecisions') / 100;
+            f.rival = Context.rival(f, snap, sec);
+            f.context = Context.difficulty(f, dx + off[0], dy + off[1], rPred(f, 0.25));
+        }
         f.missKind = initial ? null : rollMiss(cfg, Math.hypot(dx, dy), f.r * f.rScale, warm(ms, sec));
-        if (!initial && !f.missKind && cfg.fmAutoClick && missOfGame(ms, cfg, f.form, sec, rPred(f, 0.25) / f.px))
-            f.missKind = cfg.fmSource !== 'model' && Math.hypot(dx, dy) > 40 && Math.random() < SHORT_SHARE ? 'short' : 'early';
-        f.hesitate = !initial && !f.missKind && !ms.flickAgain && !!cfg.fmAutoClick && Math.random() * 100 < param(cfg, 'fmChangeMind') * f.warm;
+        if (f.missKind && f.decisions && (f.decisions >= 1 || Math.random() < f.decisions))
+            f.missKind = f.context.risk ? f.context.kind : null;
+        if (!initial && !f.missKind && cfg.fmAutoClick && missOfGame(ms, cfg, f.form, sec, rPred(f, 0.25) / f.px, f))
+            f.missKind = f.decisions && (f.decisions >= 1 || Math.random() < f.decisions) ? f.context.kind : cfg.fmSource !== 'model' && Math.hypot(dx, dy) > 40 && Math.random() < SHORT_SHARE ? 'short' : 'early';
+        if (!initial && !f.missKind && !ms.flickAgain && cfg.fmAutoClick) {
+            const draw = Math.random() * 100;
+            if (f.decisions) f.decisionDraw = draw;
+            else f.hesitate = draw < param(cfg, 'fmChangeMind') * f.warm;
+        }
         if (!initial && cfg.fmSource !== 'model') startReplay(ms, f, old, snap, dx, dy, f.r * f.rScale, cfg, sec);
     }
     const radius = trackSize(f, snap, cfg, sec);
@@ -694,6 +751,29 @@ function move(ms, snap, t, dt, dx, dy, cfg) {
     dx += off[0] - carryX; dy += off[1] - carryY;
     let mx = tx - f.tx, my = ty - f.ty;
     f.tx = tx; f.ty = ty;
+    if (f.decisions) {
+        f.rival = Context.rival(f, snap, sec);
+        f.hasNext = snap.next && snap.next.id != null && snap.next.id !== f.id &&
+            Number.isFinite(snap.next.x) && Number.isFinite(snap.next.y);
+    }
+    if (f.review) {
+        const a = f.review, elapsed = sec - a.at;
+        // Stop before the other rim, then correct from the actual cursor position.
+        // Releasing or changing either target cancels the outward step immediately.
+        const live = f.rival && f.rival.id === a.id && f.rival.since <= a.at &&
+            cfg.fmAutoClick && Context.enabled(cfg) && param(cfg, 'fmDecisions') > 0;
+        if (live && a.u < 1 && elapsed <= a.duration + 0.04) {
+            const u = minJerk(elapsed / a.duration), delta = u - a.u;
+            a.u = u;
+            f.reason = 'checking the nearby target after an edge miss';
+            return [mx + delta * a.x, my + delta * a.y];
+        }
+        f.review = null;
+        const c = f.click;
+        c.retryAt = 0; c.done = false; c.quick = true; c.due = 0; c.inside = false;
+        c.retries = (c.retries || 0) + 1;
+        f.retry = true; f.phase = 'gap'; f.until = sec;
+    }
     if (f.phase === 'react') { f.lagX = (f.lagX || 0) + mx; f.lagY = (f.lagY || 0) + my; }
     const dist = Math.hypot(dx, dy);
     const accept = rPred(f, 0.1) * param(cfg, 'fmAccept') / 100;
@@ -702,6 +782,8 @@ function move(ms, snap, t, dt, dx, dy, cfg) {
         const tau = sec - f.t0;
         if (snap.next && snap.next.id !== f.nextId && (Replay.canReplan(f.player, tau) || Replay.canSwap(f.player, tau))) {
             const next = nextFrom(snap, f);
+            if (next && f.decisions && f.player.o.pathControl)
+                f.player.o.competition = f.rival ? f.decisions * f.rival.weight : 0;
             if (next) { f.player = Replay.replan(f.player, next, param(cfg, 'fmVariety'), ms.flickRecent, tau); f.nextId = snap.next.id; ms.flickRecent.pop(); recordPick(ms, f); }
         }
         const clicked = !!(f.click && f.click.done);

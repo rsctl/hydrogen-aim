@@ -231,3 +231,127 @@ test('a straight take stays straight and signed lobes survive the bend adjustmen
     assert.deepEqual(shape(1, 10, 1), shape(2, 10, 1));
     assert.ok(shape(1, 10, 1)[24] > 10);
 });
+
+const Context = require('../../src/engine/app/flick-context');
+const practice = { ...D.defaults(), ...D.FLICK_SCENARIOS.exactAiming.values, smoothMode: 'flicking',
+    fmInitial: false, fmAutoClick: true, fmTremor: 0, fmMaxAccel: 0, fmScoreTarget: 40000,
+    fmMisses: 0, fmMissChance: 0, fmChangeMind: 0, fmMissLeave: 0 };
+
+test('3.4 settings migrate once without re-enabling off switches', () => {
+    const c = { ...practice, fmAutoClick: false, fmDecisions: 0 };
+    delete c.fmCadence;
+    const up = D.normalize(D.migrate(c));
+    assert.equal(up.fmCadence, 100);
+    assert.equal(up.fmDecisions, 0);
+    assert.equal(up.fmAutoClick, false);
+    assert.equal(D.migrate({ ...up, fmCadence: 0 }).fmCadence, 0);
+});
+
+test('score load only damps boosts and preserves easy and manual takes', () => {
+    const load = Context.cadence(40000, 12, 1);
+    assert.ok(load > 0 && load < 1);
+    assert.ok(Context.cadence(41000, 12, 1) < load);
+    assert.ok(Context.cadence(40000, 18, 1) < load);
+    assert.equal(Context.cadence(42612, 8, 1), 0);
+    assert.equal(Context.cadence(0, 12, 1), 0);
+    assert.equal(Context.cadence(40000, 12, 0), 0);
+    const a = { speed: 118, skip: 0.022 }, b = { speed: 92, skip: 0.022 };
+    Context.pace(a, load, { reach: 1, tie: 1 }, true);
+    Context.pace(b, load, { reach: 0, tie: 0 }, false);
+    assert.ok(a.speed < 118 && a.speed > 103 && b.speed === 92);
+    assert.ok(a.skip < b.skip && b.skip < 0.022);
+    function options(overrides) {
+        const ms = { flickKill: 0.98 };
+        seeded(() => F.step(ms, { id: 2, x: 400, y: 150, dpr: 1, traceRadius: 11 }, 1000, 0.004,
+            300, 50, { ...practice, ...overrides }));
+        return ms.flickModel.player.o;
+    }
+    assert.ok(options({}).skip < options({ fmCadence: 0 }).skip);
+    for (const x of [{ fmByScore: false }, { fmScenario: 'custom' }, { smoothMode: 'videoTrace' }, { fmScoreTarget: 42612 }])
+        assert.equal(options(x).load, undefined);
+});
+
+test('reach, carry and shrinking radius explain the edge error type', () => {
+    const f = { px: 1, r: 24, cvx: 0, cvy: 0 };
+    const easy = Context.difficulty(f, 50, 0, 24), reach = Context.difficulty(f, 550, 0, 24);
+    assert.equal(easy.risk, 0);
+    assert.ok(reach.risk > 0 && reach.kind === 'short');
+    assert.equal(Context.difficulty(f, 550, 0, 13).kind, 'early');
+    assert.equal(Context.difficulty({ ...f, cvx: 310 }, 550, 0, 24).kind, 'overshoot');
+    assert.deepEqual(Context.difficulty({ ...f, px: 2, r: 48 }, 1100, 0, 48), reach);
+});
+
+function edge(k = 1, overrides = {}, next = { id: 2, x: 208, y: 120, r: 18 * k }) {
+    const cfg = { ...practice, ...overrides };
+    const ms = {}, snap = { id: 1, x: 120, y: 120, traceRadius: 12 * k, dpr: k, next };
+    F.step(ms, snap, 1000, 0.004, 110 * k, 0, cfg);
+    const f = ms.flickModel;
+    f.phase = 'settled'; f.player = null; f.cvx = f.cvy = 0;
+    F.step(ms, snap, 1080, 0.004, -14 * k, 0, { ...cfg, fmDrift: 0 });
+    f.click = { inside: false, due: 1.08, miss: true, done: false };
+    const result = F.clicked(ms, 1.08);
+    assert.equal(result.miss, true);
+    return { cfg, ms, snap, f };
+}
+
+test('an edge attempt can turn once, then return to the first target with no second click in flight', () => seeded(() => {
+    for (const k of [1, 1.5, 2]) {
+        const { cfg, ms, snap, f } = edge(k);
+        assert.ok(f.review && f.review.x > 45 * k && f.review.x < 56 * k);
+        let x = -14 * k, y = 0, min = x, returned = false;
+        for (let t = 1084; t < 1500; t += 4) {
+            const a = F.step(ms, snap, t, 0.004, x, y, cfg) || [0, 0];
+            assert.ok(a.every(Number.isFinite));
+            x -= a[0]; y -= a[1]; min = Math.min(x, min);
+            if (f.review || f.phase === 'correct') assert.equal(F.clickDue(ms, t / 1000), false);
+            if (f.click.retries && Math.hypot(x, y) < 5 * k) { returned = true; break; }
+        }
+        assert.ok(min < -58 * k && returned);
+        assert.equal(f.click.retries, 1);
+        assert.equal(f.id, 1);
+        assert.equal(Context.review(f, 1.5, -Infinity, 1), null);
+    }
+}));
+
+test('loss of alternative or primary, a distant target and manual opt-out cancel the detour', () => seeded(() => {
+    for (const alt of [null, { id: 1, x: 180, y: 120, r: 14 }, { id: 2, x: 380, y: 120, r: 14 }])
+        assert.ok(!edge(1, {}, alt).f.review);
+    for (const o of [{ fmScenario: 'custom' }, { fmDecisions: 0 }]) assert.ok(!edge(1, o).f.review);
+    for (const change of [{ next: null }, { id: 5 }, { next: { id: 7, x: 208, y: 120, r: 18 } }]) {
+        const { ms, snap, cfg } = edge();
+        F.step(ms, { ...snap, ...change }, 1096, 0.004, -14, 0, cfg);
+        assert.ok(!ms.flickModel.review);
+        assert.equal(F.clickDue(ms, 1.096), false);
+    }
+    const { f } = edge();
+    f.reviewed = false;
+    assert.equal(Context.review(f, 1.08, 1.05, 1), null);
+    f.residual.x = 14;
+    assert.equal(Context.review(f, 1.08, -Infinity, 1), null);
+}));
+
+test('the curved reference approach qualifies only after stable evidence on the same side', () => {
+    const f = { id: 1, tx: 167.5, ty: 107, px: 1, r: 10, lvx: -90, lvy: -60,
+        residual: { x: 12, y: -6, at: 93.28 }, rate: 6 };
+    const snap = { next: { id: 2, x: 78, y: 80, r: 32 } };
+    f.rival = Context.rival(f, snap, 93.27);
+    assert.equal(Context.review(f, 93.28, 0, 1), null);
+    f.rival = Context.rival(f, snap, 93.32);
+    const a = Context.review(f, 93.32, 0, 1);
+    assert.ok(a.x < -35 && a.y < 0 && Math.hypot(77.5 + a.x, 33 + a.y) > 32);
+    assert.equal(Context.review(f, 93.52, 0, 1), null);
+});
+
+test('an isolated easy target never triggers a contextual mistake or an empty switch', () => seeded(() => {
+    const cfg = { ...practice, fmMissChance: 100, fmMisses: 30, fmChangeMind: 100, fmMissLeave: 100 };
+    const ms = { flickGame: 1 }, snap = { id: 1, x: 80, y: 80, traceRadius: 24, dpr: 1 };
+    F.step(ms, snap, 36000, 0.004, 50, 0, cfg);
+    const f = ms.flickModel;
+    assert.ok(!f.missKind);
+    f.phase = 'settled'; f.player = null;
+    F.step(ms, snap, 36100, 0.004, 10, 0, cfg);
+    assert.equal(f.hesitate, false);
+    f.click = { inside: false, due: 36.1, miss: true, done: false };
+    assert.equal(F.clicked(ms, 36.1).leave, false);
+    assert.ok(!f.review && f.click.retryAt > 36.1);
+}));

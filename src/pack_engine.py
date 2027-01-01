@@ -15,7 +15,7 @@ def repack(base, app, output):
     # Use USTAR and CRC32 for the small decoder in browser_engine.hpp.
     scripts = sorted(app.glob("*.js"))
     required = {"host.js", "tracker.js", "defs.js", "flick-model.js",
-                "flick-replay.js", "flick-response.js", "flick-library.js"}
+                "flick-replay.js", "flick-response.js", "flick-context.js", "flick-library.js"}
     missing = required.difference(p.name for p in scripts)
     if missing:
         raise ValueError(f"Missing Browser sources: {sorted(missing)}")

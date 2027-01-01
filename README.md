@@ -5,7 +5,7 @@ Programa de Windows (un solo `.exe`) que juega solo en aim trainers, moviendo el
 - **Browser**: entrenadores web, sobre todo aim400kg.com (Exact Aiming, Tracking Medium, Strafe Tracking).
 - **KovaaK's**: "AI flicking" para el escenario *1wall 6targets small* (1w6ts).
 
-Versión actual: **3.3**. Repositorio privado.
+La versión actual es **3.4**. Repositorio privado.
 
 | Si quieres… | Lee |
 |---|---|
@@ -15,6 +15,10 @@ Versión actual: **3.3**. Repositorio privado.
 | Ver cómo juegan las personas grabadas | [`docs/MEDIDAS.md`](docs/MEDIDAS.md) |
 | Medir un video, simular o probar | [`docs/HERRAMIENTAS.md`](docs/HERRAMIENTAS.md) |
 | Saber qué cambió y qué falló antes | [`docs/HISTORIAL.md`](docs/HISTORIAL.md) |
+
+## Ritmo y decisiones de Exact Aiming
+
+La [versión 3.4](docs/EXACT-AIMING-34.md) incorpora **Score cadence** y **Target decisions** en Movement para Exact Aiming grabado. Pon ambos a cero para recuperar la 3.3. Solo para práctica sin enviar puntuaciones.
 
 ## Microajustes de Exact Aiming
 
@@ -35,4 +39,4 @@ En Linux instala MinGW y Python 3.9+ y ejecuta `src/build.sh`. En Visual Studio 
 - `tools/sim/`: simulador del escenario, para saber qué score sale sin abrir el juego.
 - `tools/wine/`: un juego falso para probar el `.exe` en Linux.
 
-Para revisar la 3.3 desde la 3.2, usa `git diff b79a8f6 HEAD -- src`.
+Para revisar la 3.4 desde la 3.3, usa `git diff 185dda7 HEAD -- src`.

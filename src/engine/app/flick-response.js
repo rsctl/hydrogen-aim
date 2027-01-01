@@ -56,7 +56,10 @@ function shape(p, o, grid, stop, px, d) {
     // Limit only the excess beyond that range, never the whole excursion.
     const excess = unit(1 - Math.max(1.8 * upper, 0.11 * d) / Math.max(dev, 0.01));
     const short = 1 - ease((d - 125) / 190), long = ease((d - 430) / 245);
-    const gain = 1 + (both ? 0 : (0.18 + 0.19 * short - 0.26 * long + 0.20 * support) * ease(dev / mid)
+    // Only support an existing bow on the side of a competing target.
+    const bias = o.competition && o.next ? ((o.next[0] - o.tx) * nx + (o.next[1] - o.ty) * ny) / px : 0;
+    const pull = 0.16 * (o.competition || 0) * ease(Math.sign(signed) * bias / 40) * support;
+    const gain = 1 + (both ? 0 : (pull + 0.18 + 0.19 * short - 0.26 * long + 0.20 * support) * ease(dev / mid)
         * (1 - ease((dev - mid) / ((1.36 - 0.25 * short) * upper - mid)))) - 0.65 * excess * (1 - support);
     const linear = !both && dev < Math.max(3, 0.04 * d);
     const offset = Float64Array.from({ length: stop + 1 }, (_, i) => side(i));
@@ -88,7 +91,7 @@ function shape(p, o, grid, stop, px, d) {
             weights[j] = Math.max(weights[j], spike * ease(1 - Math.abs(j - i - h) / (frame + h)));
     }
     for (let i = h; i <= stop - h; i++) {
-        const k = 0.22 * strength * weights[i] * ease((Math.min(i, stop - i) - 1) / frame);
+        const k = (0.22 + 0.14 * (o.load || 0)) * strength * weights[i] * ease((Math.min(i, stop - i) - 1) / frame);
         x[i] += k * (ox[i - h] + ox[i + h] - 2 * ox[i]);
         y[i] += k * (oy[i - h] + oy[i + h] - 2 * oy[i]);
     }
